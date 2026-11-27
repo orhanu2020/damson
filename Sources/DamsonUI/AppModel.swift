@@ -19,15 +19,20 @@ public final class AppModel: ObservableObject {
     public let voice: VoiceController
     public let voiceStatus: VoiceStatus
 
-    // Company view
-    @Published public var company: Company = Company.load() ?? .sample {
-        didSet { company.save() }
+    /// The headless app model: company, projects, chats. The views read it through the properties below.
+    public let service: DamsonService
+    public var company: Company {
+        get { service.company }
+        set { service.company = newValue }
     }
-    /// The user's Claude skills (~/.claude/skills) and installed plugins' skills, read-only.
-    @Published public var skills: [SkillInfo] = []
+    public var skills: [SkillInfo] { service.skills }
+    public var personStatus: [String: PersonStatus] {
+        get { service.personStatus }
+        set { service.personStatus = newValue }
+    }
+    var projects: [Project] { service.projects }
+    var projectLog: [String: [String]] { service.projectLog }
     @Published public var selectedPeople: Set<String> = []
-    @Published public var personStatus: [String: PersonStatus] = [:]
-    /// Direct chats with people, by person id.
     // Projects (the delivery process)
     /// The project shown on the Projects page (chosen in the sidebar), and the New project sheet.
     @Published var selectedProjectID: String?
@@ -36,34 +41,12 @@ public final class AppModel: ObservableObject {
     @Published var openProject: String?
     /// An agent being created from a process step: it is added to that step when saved.
     var pendingStepAgent: (project: String, step: String)?
-    @Published var projects: [Project] = ProjectStore.load() {
-        didSet {
-            guard !reloadingProjects else { return }
-            ProjectStore.save(projects)
-            projectsStamp = ProjectStore.modificationDate
-        }
-    }
-    private var reloadingProjects = false
-    private var projectsStamp: Date? = ProjectStore.modificationDate
-
-    /// Picks up changes another process made to projects.json (for example a headless run), unless this app is running a project itself.
-    func syncProjectsFromDisk() {
-        guard projectTasks.isEmpty, let stamp = ProjectStore.modificationDate, stamp != projectsStamp else { return }
-        projectsStamp = stamp
-        let loaded = ProjectStore.load()
-        guard loaded != projects else { return }
-        reloadingProjects = true
-        projects = loaded
-        reloadingProjects = false
-    }
-    @Published var projectLog: [String: [String]] = [:]
-    var projectTasks: [String: Task<Void, Never>] = [:]
     @Published var companySheet: CompanySheet?
     @Published public var personChats: [String: [ChatMessage]] = [:]
     @Published public var personResponding: Set<String> = []
     /// True while the Company tab is open: spoken commands naming a person or team go there instead of the chat.
     public var companyViewActive = false
-    let teamAgent: TeamAgent = LangGraphTeamAgent()
+    var teamAgent: TeamAgent { service.teamAgent }
     @Published public var approvals: [ApprovalRequest] = []
     @Published public var settings: DamsonSettings {
         didSet { settingsChanged() }
@@ -103,15 +86,8 @@ public final class AppModel: ObservableObject {
         self.voiceStatus = status
         self.voice = VoiceController(status: status)
         self.notice = startupNotice
-
-        reloadSkills()
-        // Drop assigned skills that do not exist among the user's Claude skills (e.g. from older versions).
-        if !skills.isEmpty {
-            let known = Set(skills.map { $0.id })
-            for t in company.teams.indices { for m in company.teams[t].members.indices {
-                company.teams[t].members[m].skills.removeAll { !known.contains($0) }
-            } }
-        }
+        self.service = DamsonService(engine: engine, settings: loaded)
+        service.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &cancellables)
 
         Task { await self.start() }
     }
@@ -123,7 +99,7 @@ public final class AppModel: ObservableObject {
         started = true
 
         Timer.publish(every: 1.5, on: .main, in: .common).autoconnect()
-            .sink { [weak self] _ in self?.syncProjectsFromDisk() }
+            .sink { [weak self] _ in self?.service.syncProjectsFromDisk() }
             .store(in: &cancellables)
 
         let stream = engine.bus.subscribe()
@@ -161,6 +137,7 @@ public final class AppModel: ObservableObject {
 
     private func settingsChanged() {
         settings.save()
+        service.settings = settings
         engine.updateSettings(settings)
         applyVoiceConfig()
     }

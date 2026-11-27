@@ -1136,25 +1136,30 @@ extension ProjectFlow {
 
 /// Saves the project list.
 public enum ProjectStore {
-    static var fileURL: URL {
+    public static var fileURL: URL {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Damson/projects.json")
     }
 
     /// When projects.json was last written, so the app can notice changes made by someone else.
-    public static var modificationDate: Date? {
-        (try? FileManager.default.attributesOfItem(atPath: fileURL.path)[.modificationDate]) as? Date
+    public static var modificationDate: Date? { modificationDate(of: fileURL) }
+
+    public static func modificationDate(of url: URL) -> Date? {
+        (try? FileManager.default.attributesOfItem(atPath: url.path)[.modificationDate]) as? Date
     }
 
-    public static func load() -> [Project] {
+    public static func load() -> [Project] { load(from: fileURL) }
+
+    public static func load(from fileURL: URL) -> [Project] {
         guard let data = try? Data(contentsOf: fileURL) else { return [] }
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         return (try? decoder.decode([Project].self, from: data)) ?? []
     }
 
-    public static func save(_ projects: [Project]) {
-        let url = fileURL
+    public static func save(_ projects: [Project]) { save(projects, to: fileURL) }
+
+    public static func save(_ projects: [Project], to url: URL) {
         try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601

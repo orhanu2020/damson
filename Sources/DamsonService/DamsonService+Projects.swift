@@ -1,25 +1,26 @@
-import SwiftUI
+import Foundation
+import CoreGraphics
 import DamsonSupport
 import DamsonCore
 
-extension AppModel {
+extension DamsonService {
     // MARK: Teams for the process
 
     /// Creates the teams of the process that are missing, and gives their agents the right model, skills and tools.
     /// Agents that already have skills set are left as the user configured them.
-    func setupDeliveryTeams() {
+    public func setupDeliveryTeams() {
         reloadSkills()
         ProjectFlow.applyPresets(to: &company, knownSkills: Set(skills.map { $0.id }),
                                  allTools: engine.tools.specs.map { $0.name }, newID: newPersonID)
     }
 
-    private func newPersonID() -> String { String(UUID().uuidString.prefix(8)).lowercased() }
+    func newPersonID() -> String { newID() }
 
     /// Agents are one pool for all projects, so a project sees the whole company.
-    func projectCompany(_ project: Project) -> Company { company }
+    public func projectCompany(_ project: Project) -> Company { company }
 
     /// Roles used by the process that have no agent chosen and no agent with that capability (so the step cannot run).
-    func missingTeams(for project: Project) -> [TeamRole] {
+    public func missingTeams(for project: Project) -> [TeamRole] {
         let roles = Set(project.steps.filter { $0.kind != .approval && $0.agentIDs.isEmpty }.compactMap { $0.role })
         return TeamRole.allCases.filter { role in
             roles.contains(role) && project.steps.contains { $0.role == role && $0.agentIDs.isEmpty && ProjectFlow.agent(for: $0, in: company) == nil }
@@ -27,16 +28,16 @@ extension AppModel {
     }
 
     /// The agents who do a step (none for approvals).
-    func stepCrew(_ project: Project, _ step: FlowStep) -> [Person] {
+    public func stepCrew(_ project: Project, _ step: FlowStep) -> [Person] {
         guard step.kind != .approval else { return [] }
         return ProjectFlow.agents(for: step, in: company).map { $0.person }
     }
 
     /// Everybody who can be given a step: the whole pool.
-    func projectAgents(_ project: Project) -> [Person] { company.allPeople }
+    public func projectAgents(_ project: Project) -> [Person] { company.allPeople }
 
     /// The projects in which an agent does at least one step, with the steps.
-    func usage(of personID: String) -> [(project: Project, steps: [FlowStep])] {
+    public func usage(of personID: String) -> [(project: Project, steps: [FlowStep])] {
         projects.compactMap { p in
             let steps = p.steps.filter { s in stepCrew(p, s).contains { $0.id == personID } }
             return steps.isEmpty ? nil : (p, steps)
@@ -44,7 +45,7 @@ extension AppModel {
     }
 
     /// The team new agents are added to (the agents page has no teams): the first with room, or a new one.
-    func homeTeamID() -> String? {
+    public func homeTeamID() -> String? {
         if let t = company.teams.first(where: { $0.members.count < Company.maxMembers }) { return t.id }
         guard company.teams.count < Company.maxTeams else { return nil }
         addTeam(name: "Agents")
@@ -53,17 +54,17 @@ extension AppModel {
 
     // MARK: Editing a project
 
-    func setMode(_ projectID: String, _ mode: ProjectMode) {
+    public func setMode(_ projectID: String, _ mode: ProjectMode) {
         update(projectID) { $0.mode = mode }
     }
 
-    func renameProject(_ projectID: String, to name: String) {
+    public func renameProject(_ projectID: String, to name: String) {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         update(projectID) { $0.name = trimmed }
     }
 
-    func setBrief(_ projectID: String, _ text: String) {
+    public func setBrief(_ projectID: String, _ text: String) {
         update(projectID) { $0.brief = text }
         if let p = projects.first(where: { $0.id == projectID }) {
             prepareFolders(p)
@@ -71,7 +72,7 @@ extension AppModel {
         }
     }
 
-    func addExamplePictures(_ projectID: String, _ pictures: [Data]) {
+    public func addExamplePictures(_ projectID: String, _ pictures: [Data]) {
         guard let p = projects.first(where: { $0.id == projectID }) else { return }
         prepareFolders(p)
         let dir = p.folderURL.appendingPathComponent(ProjectFlow.examplesFolder)
@@ -81,35 +82,39 @@ extension AppModel {
             while FileManager.default.fileExists(atPath: url.path) { n += 1; url = dir.appendingPathComponent(String(format: "example-%02d.png", n)) }
             try? data.write(to: url); n += 1
         }
+        events.publish(.projectUpdated(p))
     }
 
-    func removeExample(_ projectID: String, file: String) {
-        guard let p = projects.first(where: { $0.id == projectID }), file.hasPrefix(ProjectFlow.examplesFolder + "/") else { return }
+    public func removeExample(_ projectID: String, file: String) {
+        guard let p = projects.first(where: { $0.id == projectID }), file.hasPrefix(ProjectFlow.examplesFolder + "/"),
+              !file.split(separator: "/").contains("..") else { return }
         try? FileManager.default.removeItem(at: p.folderURL.appendingPathComponent(file))
+        events.publish(.projectUpdated(p))
     }
 
-    func setExampleLinks(_ projectID: String, _ links: [String]) {
+    public func setExampleLinks(_ projectID: String, _ links: [String]) {
         guard let p = projects.first(where: { $0.id == projectID }) else { return }
         prepareFolders(p)
         let url = p.folderURL.appendingPathComponent(ProjectFlow.linksFile)
         if links.isEmpty { try? FileManager.default.removeItem(at: url) }
         else { try? links.joined(separator: "\n").write(to: url, atomically: true, encoding: .utf8) }
+        events.publish(.projectUpdated(p))
     }
 
     // MARK: Editing the process (not while it runs)
 
-    func editStep(_ projectID: String, _ stepID: String, _ change: (inout FlowStep) -> Void) {
+    public func editStep(_ projectID: String, _ stepID: String, _ change: (inout FlowStep) -> Void) {
         guard !isRunning(projectID) else { return }
         updateStep(projectID, stepID, change)
     }
 
     /// Moving a step is only layout, so it is allowed while running.
-    func moveStep(_ projectID: String, _ stepID: String, to point: CGPoint) {
+    public func moveStep(_ projectID: String, _ stepID: String, to point: CGPoint) {
         updateStep(projectID, stepID) { $0.x = Double(max(0, point.x)); $0.y = Double(max(0, point.y)) }
     }
 
     @discardableResult
-    func addStep(_ projectID: String, kind: StepKind, at point: CGPoint) -> String? {
+    public func addStep(_ projectID: String, kind: StepKind, at point: CGPoint) -> String? {
         guard !isRunning(projectID) else { return nil }
         var id: String?
         update(projectID) { id = $0.addStep(kind: kind, at: point) }
@@ -118,32 +123,32 @@ extension AppModel {
 
     // Documents: the files steps write and read.
     @discardableResult
-    func addOutput(_ projectID: String, _ stepID: String) -> String? {
+    public func addOutput(_ projectID: String, _ stepID: String) -> String? {
         guard !isRunning(projectID) else { return nil }
         var id: String?
         update(projectID) { id = $0.addOutput(to: stepID) }
         return id
     }
 
-    func renameOutput(_ projectID: String, _ stepID: String, _ docID: String, to path: String) {
+    public func renameOutput(_ projectID: String, _ stepID: String, _ docID: String, to path: String) {
         guard !isRunning(projectID) else { return }
         update(projectID) { $0.renameOutput(step: stepID, doc: docID, to: path) }
     }
 
-    func editOutput(_ projectID: String, _ stepID: String, _ docID: String, _ change: (inout FlowOutput) -> Void) {
+    public func editOutput(_ projectID: String, _ stepID: String, _ docID: String, _ change: (inout FlowOutput) -> Void) {
         guard !isRunning(projectID) else { return }
         update(projectID) { p in
             if let i = p.steps.firstIndex(where: { $0.id == stepID }), let o = p.steps[i].outputs.firstIndex(where: { $0.id == docID }) { change(&p.steps[i].outputs[o]) }
         }
     }
 
-    func removeOutput(_ projectID: String, _ stepID: String, _ docID: String) {
+    public func removeOutput(_ projectID: String, _ stepID: String, _ docID: String) {
         guard !isRunning(projectID) else { return }
         update(projectID) { $0.removeOutput(step: stepID, doc: docID) }
     }
 
     /// A document icon's position (layout only, allowed while running).
-    func moveDocument(_ projectID: String, _ stepID: String, _ docID: String, to point: CGPoint) {
+    public func moveDocument(_ projectID: String, _ stepID: String, _ docID: String, to point: CGPoint) {
         update(projectID) { p in
             guard let i = p.steps.firstIndex(where: { $0.id == stepID }) else { return }
             if docID == StepDocument.mainID { p.steps[i].docX = Double(point.x); p.steps[i].docY = Double(point.y) }
@@ -152,25 +157,25 @@ extension AppModel {
     }
 
     @discardableResult
-    func addInput(_ projectID: String, to stepID: String, from: String, file: String) -> Bool {
+    public func addInput(_ projectID: String, to stepID: String, from: String, file: String) -> Bool {
         guard !isRunning(projectID) else { return false }
         var ok = false
         update(projectID) { ok = $0.addInput(to: stepID, from: from, file: file) }
         return ok
     }
 
-    func removeInput(_ projectID: String, from stepID: String, _ input: FlowInput) {
+    public func removeInput(_ projectID: String, from stepID: String, _ input: FlowInput) {
         guard !isRunning(projectID) else { return }
         update(projectID) { $0.removeInput(from: stepID, input) }
     }
 
-    func removeStep(_ projectID: String, _ stepID: String) {
+    public func removeStep(_ projectID: String, _ stepID: String) {
         guard !isRunning(projectID) else { return }
         update(projectID) { $0.removeStep(stepID) }
     }
 
     @discardableResult
-    func connect(_ projectID: String, from: String, to: String, condition: EdgeCondition = .always, fromSide: FlowSide? = nil, toSide: FlowSide? = nil) -> Bool {
+    public func connect(_ projectID: String, from: String, to: String, condition: EdgeCondition = .always, fromSide: FlowSide? = nil, toSide: FlowSide? = nil) -> Bool {
         guard !isRunning(projectID) else { return false }
         var ok = false
         update(projectID) { ok = $0.connect(from: from, to: to, condition: condition, fromSide: fromSide, toSide: toSide) }
@@ -179,7 +184,7 @@ extension AppModel {
 
     /// Moves an end of a connection to another step or side. Returns the connection's new id.
     @discardableResult
-    func reconnect(_ projectID: String, _ edgeID: String, from: String? = nil, to: String? = nil, fromSide: FlowSide?, toSide: FlowSide?) -> String? {
+    public func reconnect(_ projectID: String, _ edgeID: String, from: String? = nil, to: String? = nil, fromSide: FlowSide?, toSide: FlowSide?) -> String? {
         guard !isRunning(projectID) else { return nil }
         var id: String?
         update(projectID) { id = $0.reconnect(edgeID, from: from, to: to, fromSide: fromSide, toSide: toSide) }
@@ -187,7 +192,7 @@ extension AppModel {
     }
 
     /// Adds an agent to a step. A step that still uses its team's default agent keeps that agent first.
-    func addStepAgent(_ projectID: String, _ stepID: String, _ personID: String) {
+    public func addStepAgent(_ projectID: String, _ stepID: String, _ personID: String) {
         guard !isRunning(projectID), let project = projects.first(where: { $0.id == projectID }),
               let step = project.step(stepID), !step.agentIDs.contains(personID) else { return }
         var list = step.agentIDs
@@ -196,13 +201,13 @@ extension AppModel {
         updateStep(projectID, stepID) { $0.agentIDs = list; if $0.kind == .task { $0.customRole = nil } }
     }
 
-    func removeStepAgent(_ projectID: String, _ stepID: String, _ personID: String) {
+    public func removeStepAgent(_ projectID: String, _ stepID: String, _ personID: String) {
         guard !isRunning(projectID) else { return }
         updateStep(projectID, stepID) { $0.agentIDs.removeAll { $0 == personID } }
     }
 
     /// Puts the steps back in rows (layout only).
-    func arrangeSteps(_ projectID: String) {
+    public func arrangeSteps(_ projectID: String) {
         update(projectID) { p in
             var steps = p.steps
             ProjectFlow.arrange(&steps)
@@ -210,7 +215,7 @@ extension AppModel {
         }
     }
 
-    func setEdge(_ projectID: String, _ edgeID: String, condition: EdgeCondition?) {
+    public func setEdge(_ projectID: String, _ edgeID: String, condition: EdgeCondition?) {
         guard !isRunning(projectID) else { return }
         update(projectID) { p in
             guard let i = p.edges.firstIndex(where: { $0.id == edgeID }) else { return }
@@ -218,14 +223,14 @@ extension AppModel {
         }
     }
 
-    func setEdgeLabel(_ projectID: String, _ edgeID: String, _ label: String) {
+    public func setEdgeLabel(_ projectID: String, _ edgeID: String, _ label: String) {
         update(projectID) { p in
             if let i = p.edges.firstIndex(where: { $0.id == edgeID }) { p.edges[i].label = label }
         }
     }
 
     @discardableResult
-    func insertStep(_ projectID: String, kind: StepKind, on edgeID: String) -> String? {
+    public func insertStep(_ projectID: String, kind: StepKind, on edgeID: String) -> String? {
         guard !isRunning(projectID) else { return nil }
         var id: String?
         update(projectID) { id = $0.insertStep(kind: kind, on: edgeID) }
@@ -233,7 +238,7 @@ extension AppModel {
     }
 
     @discardableResult
-    func duplicateStep(_ projectID: String, _ stepID: String) -> String? {
+    public func duplicateStep(_ projectID: String, _ stepID: String) -> String? {
         guard !isRunning(projectID) else { return nil }
         var id: String?
         update(projectID) { id = $0.duplicateStep(stepID) }
@@ -242,24 +247,24 @@ extension AppModel {
 
     // Notes are documentation, so they can be edited any time.
     @discardableResult
-    func addNote(_ projectID: String, at point: CGPoint) -> String {
+    public func addNote(_ projectID: String, at point: CGPoint) -> String {
         let note = FlowNote(x: Double(point.x), y: Double(point.y))
         update(projectID) { $0.notes.append(note) }
         return note.id
     }
 
-    func editNote(_ projectID: String, _ noteID: String, _ change: (inout FlowNote) -> Void) {
+    public func editNote(_ projectID: String, _ noteID: String, _ change: (inout FlowNote) -> Void) {
         update(projectID) { p in
             if let i = p.notes.firstIndex(where: { $0.id == noteID }) { change(&p.notes[i]) }
         }
     }
 
-    func removeNote(_ projectID: String, _ noteID: String) {
+    public func removeNote(_ projectID: String, _ noteID: String) {
         update(projectID) { $0.notes.removeAll { $0.id == noteID } }
     }
 
     /// Back to the standard delivery process (all progress is cleared).
-    func resetProcess(_ projectID: String) {
+    public func resetProcess(_ projectID: String) {
         guard !isRunning(projectID) else { return }
         update(projectID) { p in
             p.steps = ProjectFlow.defaultSteps(environments: p.environments.map { $0.name })
@@ -269,7 +274,7 @@ extension AppModel {
 
     // MARK: Projects
 
-    func createProject(name: String, brief: String, pictures: [Data] = [], links: [String] = []) -> Project {
+    public func createProject(name: String, brief: String, pictures: [Data] = [], links: [String] = []) -> Project {
         let base = settings.workspaceURL ?? FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
         var folder = base.appendingPathComponent(ProjectFlow.slug(name))
         var n = 2
@@ -287,44 +292,51 @@ extension AppModel {
             try? links.joined(separator: "\n").write(to: folder.appendingPathComponent(ProjectFlow.linksFile), atomically: true, encoding: .utf8)
         }
         projects.insert(project, at: 0)
+        events.publish(.projectUpdated(project))
         return project
     }
 
-    private func prepareFolders(_ project: Project) {
+    func prepareFolders(_ project: Project) {
         for sub in ProjectFlow.folders {
             try? FileManager.default.createDirectory(at: project.folderURL.appendingPathComponent(sub), withIntermediateDirectories: true)
         }
     }
 
-    func deleteProject(_ id: String) {
+    public func deleteProject(_ id: String) {
         cancelProject(id)
         projects.removeAll { $0.id == id }
         projectLog[id] = nil
+        events.publish(.projectRemoved(id: id))
     }
 
-    func isRunning(_ id: String) -> Bool { projectTasks[id] != nil }
+    public func isRunning(_ id: String) -> Bool { projectTasks[id] != nil }
 
-    func updateEnvironment(_ projectID: String, _ env: EnvSettings) {
+    public func updateEnvironment(_ projectID: String, _ env: EnvSettings) {
         update(projectID) { p in
             if let i = p.environments.firstIndex(where: { $0.name == env.name }) { p.environments[i] = env } else { p.environments.append(env) }
         }
     }
 
-    private func update(_ id: String, _ change: (inout Project) -> Void) {
+    func update(_ id: String, _ change: (inout Project) -> Void) {
         guard let i = projects.firstIndex(where: { $0.id == id }) else { return }
-        change(&projects[i])
+        var p = projects[i]
+        change(&p)
+        guard p != projects[i] else { return }
+        projects[i] = p
+        events.publish(.projectUpdated(p))
     }
 
-    private func updateStep(_ id: String, _ stepID: String, _ change: (inout FlowStep) -> Void) {
+    func updateStep(_ id: String, _ stepID: String, _ change: (inout FlowStep) -> Void) {
         update(id) { p in if let i = p.steps.firstIndex(where: { $0.id == stepID }) { change(&p.steps[i]) } }
     }
 
-    private func log(_ id: String, _ line: String) {
+    func log(_ id: String, _ line: String) {
         projectLog[id, default: []].append(line)
+        events.publish(.projectLog(projectID: id, line: line))
         if (projectLog[id]?.count ?? 0) > 300 { projectLog[id]?.removeFirst(100) }
     }
 
-    func cancelProject(_ id: String) {
+    public func cancelProject(_ id: String) {
         projectTasks[id]?.cancel()
     }
 
@@ -333,7 +345,7 @@ extension AppModel {
     /// Runs the process: every step whose incoming edges are decided, one after another. Stops at the first failure.
     /// Approval gates wait for the user while the rest of the process carries on. `from` re-runs that step and
     /// everything after it; `all` starts over.
-    func startProject(_ id: String, from: String? = nil, all: Bool = false) {
+    public func startProject(_ id: String, from: String? = nil, all: Bool = false) {
         guard projectTasks[id] == nil, let project = projects.first(where: { $0.id == id }) else { return }
         prepareFolders(project)
         update(id) { p in
@@ -346,7 +358,7 @@ extension AppModel {
             if all { for i in p.edges.indices { p.edges[i].rounds = 0 } }
         }
         let task = Task { @MainActor in
-            defer { projectTasks[id] = nil }
+            defer { projectTasks[id] = nil; if let p = projects.first(where: { $0.id == id }) { events.publish(.projectUpdated(p)) } }
             while !Task.isCancelled {
                 guard let p = projects.first(where: { $0.id == id }) else { break }
                 let skip = ProjectFlow.toSkip(in: p)
@@ -369,10 +381,11 @@ extension AppModel {
             if projects.first(where: { $0.id == id })?.isFinished == true { log(id, "\u{2605} Project finished.") }
         }
         projectTasks[id] = task
+        if let p = projects.first(where: { $0.id == id }) { events.publish(.projectUpdated(p)) }
     }
 
     /// Only the user can pass a gate. A failed test report needs `anyway: true`.
-    func approveGate(_ projectID: String, _ stepID: String, note: String = "", anyway: Bool = false) {
+    public func approveGate(_ projectID: String, _ stepID: String, note: String = "", anyway: Bool = false) {
         guard let p = projects.first(where: { $0.id == projectID }),
               let i = p.steps.firstIndex(where: { $0.id == stepID }), p.steps[i].status == .waiting else { return }
         if gateWarning(p, index: i) != nil && !anyway { return }
@@ -381,25 +394,25 @@ extension AppModel {
         startProject(projectID)
     }
 
-    func rejectGate(_ projectID: String, _ stepID: String, note: String = "") {
+    public func rejectGate(_ projectID: String, _ stepID: String, note: String = "") {
         guard let p = projects.first(where: { $0.id == projectID }), let step = p.steps.first(where: { $0.id == stepID }) else { return }
         updateStep(projectID, stepID) { $0.status = .rejected; $0.note = note }
         log(projectID, "✗ \(step.title): rejected\(note.isEmpty ? "" : " (\(note))"). The flow stops here.")
     }
 
     /// Puts a rejected gate back to waiting.
-    func reopenGate(_ projectID: String, _ stepID: String) {
+    public func reopenGate(_ projectID: String, _ stepID: String) {
         updateStep(projectID, stepID) { $0.status = .waiting; $0.note = "" }
     }
 
     /// Why a gate should not simply be approved: the report before it says FAIL.
-    func gateWarning(_ project: Project, index: Int) -> String? {
+    public func gateWarning(_ project: Project, index: Int) -> String? {
         guard let file = project.reportBefore(index),
               let text = try? String(contentsOf: project.folderURL.appendingPathComponent(file), encoding: .utf8) else { return nil }
         return ProjectFlow.verdict(of: text) == .fail ? "\((file as NSString).lastPathComponent) reports a failure." : nil
     }
 
-    private func runStep(_ step: FlowStep, projectID id: String) async -> Bool {
+    func runStep(_ step: FlowStep, projectID id: String) async -> Bool {
         guard let project = projects.first(where: { $0.id == id }) else { return false }
         func fail(_ message: String) -> Bool {
             updateStep(id, step.id) { $0.status = .failed; $0.error = message }

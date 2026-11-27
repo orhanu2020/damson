@@ -1,6 +1,21 @@
 import XCTest
 @testable import DamsonCore
 @testable import DamsonService
+@testable import DamsonStore
+
+/// A service over temporary files, with the workspace in a temp folder.
+@MainActor
+func makeService(teamAgent: TeamAgent = LangGraphTeamAgent()) throws -> (DamsonService, URL) {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("damson-test-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    var settings = DamsonSettings()
+    settings.workspacePath = dir.appendingPathComponent("work").path
+    let engine = DamsonEngine(store: try DamsonStore.inMemory(), settings: settings)
+    let service = DamsonService(engine: engine, settings: settings,
+                                projectsFile: dir.appendingPathComponent("projects.json"),
+                                companyFile: dir.appendingPathComponent("company.json"), teamAgent: teamAgent)
+    return (service, dir)
+}
 
 final class ServiceTests: XCTestCase {
     func testEventEncodesTypeAndPayload() throws {
@@ -28,5 +43,40 @@ final class ServiceTests: XCTestCase {
         XCTAssertEqual(obj["images"] as? [String], [Data([1, 2, 3]).base64EncodedString()])
         let back = try JSONDecoder().decode(ChatMessage.self, from: data)
         XCTAssertEqual(back.images, [Data([1, 2, 3])]); XCTAssertEqual(back.id, m.id)
+    }
+
+    @MainActor
+    func testCreateProjectWritesBriefExamplesAndLinksAndPublishes() async throws {
+        let (service, _) = try makeService()
+        let stream = service.subscribe()
+        let p = service.createProject(name: "Goal App", brief: "Track goals", pictures: [Data([1]), Data([2])], links: ["https://a.test"])
+        let f = p.folderURL
+        XCTAssertEqual(try String(contentsOf: f.appendingPathComponent("handoff/00-brief.md"), encoding: .utf8), "Track goals")
+        XCTAssertEqual(try Data(contentsOf: f.appendingPathComponent("handoff/examples/example-01.png")), Data([1]))
+        XCTAssertEqual(try Data(contentsOf: f.appendingPathComponent("handoff/examples/example-02.png")), Data([2]))
+        XCTAssertEqual(try String(contentsOf: f.appendingPathComponent("handoff/examples/links.md"), encoding: .utf8), "https://a.test")
+        var it = stream.makeAsyncIterator()
+        guard case .projectUpdated(let got)? = await it.next() else { return XCTFail("no event") }
+        XCTAssertEqual(got.id, p.id)
+    }
+
+    @MainActor
+    func testRenameKeepsFolder() throws {
+        let (service, _) = try makeService()
+        let p = service.createProject(name: "Old", brief: "b")
+        service.renameProject(p.id, to: "  New name ")
+        XCTAssertEqual(service.projects.first?.name, "New name")
+        XCTAssertEqual(service.projects.first?.folder, p.folder)
+        service.renameProject(p.id, to: "   ")
+        XCTAssertEqual(service.projects.first?.name, "New name")
+    }
+
+    @MainActor
+    func testRemoveExampleRefusesPathsOutsideExamples() throws {
+        let (service, _) = try makeService()
+        let p = service.createProject(name: "X", brief: "brief")
+        service.removeExample(p.id, file: "handoff/00-brief.md")
+        service.removeExample(p.id, file: "handoff/examples/../00-brief.md")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: p.folderURL.appendingPathComponent("handoff/00-brief.md").path))
     }
 }

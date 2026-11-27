@@ -36,7 +36,7 @@ struct ProcessEditorView: View {
 
     static let tile = CGSize(width: 104, height: 104)
 
-    private var running: Bool { model.isRunning(project.id) }
+    private var running: Bool { model.service.isRunning(project.id) }
 
     private func origin(_ step: FlowStep) -> CGPoint { dragging[step.id] ?? CGPoint(x: step.x, y: step.y) }
     private func rect(_ step: FlowStep) -> CGRect { CGRect(origin: origin(step), size: Self.tile) }
@@ -79,16 +79,16 @@ struct ProcessEditorView: View {
         if picked.count > 1 {
             for key in picked {
                 let id = String(key.dropFirst(2))
-                if key.hasPrefix("s:") { if !running { model.removeStep(project.id, id) } } else { model.removeNote(project.id, id) }
+                if key.hasPrefix("s:") { if !running { model.service.removeStep(project.id, id) } } else { model.service.removeNote(project.id, id) }
             }
             picked = []; sel = nil
             return
         }
         switch sel {
-        case .step(let id): if !running { model.removeStep(project.id, id) }
-        case .note(let id): model.removeNote(project.id, id)
-        case .edge(let id): if !running { model.setEdge(project.id, id, condition: nil) }
-        case .doc(let stepID, let docID): if docID != StepDocument.mainID { model.removeOutput(project.id, stepID, docID) }
+        case .step(let id): if !running { model.service.removeStep(project.id, id) }
+        case .note(let id): model.service.removeNote(project.id, id)
+        case .edge(let id): if !running { model.service.setEdge(project.id, id, condition: nil) }
+        case .doc(let stepID, let docID): if docID != StepDocument.mainID { model.service.removeOutput(project.id, stepID, docID) }
         case nil: return
         }
         sel = nil
@@ -99,10 +99,10 @@ struct ProcessEditorView: View {
         var created: Set<String> = []
         for key in picked {
             let id = String(key.dropFirst(2))
-            if key.hasPrefix("s:") { if let n = model.duplicateStep(project.id, id) { created.insert("s:" + n) } }
+            if key.hasPrefix("s:") { if let n = model.service.duplicateStep(project.id, id) { created.insert("s:" + n) } }
             else if let note = project.notes.first(where: { $0.id == id }) {
-                let n = model.addNote(project.id, at: CGPoint(x: note.x + 40, y: note.y + 40))
-                model.editNote(project.id, n) { $0.text = note.text; $0.color = note.color; $0.width = note.width; $0.height = note.height }
+                let n = model.service.addNote(project.id, at: CGPoint(x: note.x + 40, y: note.y + 40))
+                model.service.editNote(project.id, n) { $0.text = note.text; $0.color = note.color; $0.width = note.width; $0.height = note.height }
                 created.insert("n:" + n)
             }
         }
@@ -121,9 +121,9 @@ struct ProcessEditorView: View {
         for key in picked {
             let id = String(key.dropFirst(2))
             if key.hasPrefix("s:"), let st = project.step(id) {
-                model.moveStep(project.id, id, to: CGPoint(x: vertical ? minX : st.x, y: vertical ? st.y : minY))
+                model.service.moveStep(project.id, id, to: CGPoint(x: vertical ? minX : st.x, y: vertical ? st.y : minY))
             } else if let n = project.notes.first(where: { $0.id == id }) {
-                model.editNote(project.id, id) { if vertical { $0.x = minX } else { $0.y = minY } }
+                model.service.editNote(project.id, id) { if vertical { $0.x = minX } else { $0.y = minY } }
                 _ = n
             }
         }
@@ -144,8 +144,8 @@ struct ProcessEditorView: View {
     }
 
     private func endGroupDrag() {
-        for (id, p) in dragging { model.moveStep(project.id, id, to: p) }
-        for (id, p) in noteMoving { model.editNote(project.id, id) { $0.x = p.x; $0.y = p.y } }
+        for (id, p) in dragging { model.service.moveStep(project.id, id, to: p) }
+        for (id, p) in noteMoving { model.service.editNote(project.id, id) { $0.x = p.x; $0.y = p.y } }
         dragging = [:]; dragStart = [:]; noteMoving = [:]; noteStart = [:]
     }
 
@@ -265,7 +265,7 @@ struct ProcessEditorView: View {
             }
         }
         .confirmationDialog("Replace this process with the standard delivery process?", isPresented: $confirmReset, titleVisibility: .visible) {
-            Button("Replace and clear progress", role: .destructive) { sel = nil; model.resetProcess(project.id) }
+            Button("Replace and clear progress", role: .destructive) { sel = nil; model.service.resetProcess(project.id) }
         }
     }
 
@@ -302,13 +302,13 @@ struct ProcessEditorView: View {
             Divider().frame(height: 16)
             Button {
                 if picked.count > 1 { duplicatePicked() }
-                else if let id = selectedStepID, let new = model.duplicateStep(project.id, id) { sel = .step(new) }
+                else if let id = selectedStepID, let new = model.service.duplicateStep(project.id, id) { sel = .step(new) }
             } label: { Label("Duplicate", systemImage: "plus.square.on.square") }
                 .controlSize(.small).disabled(running || (selectedStepID == nil && picked.count < 2))
             Button(role: .destructive) { deleteSelection() } label: { Label("Delete", systemImage: "trash") }
                 .controlSize(.small).disabled(!hasSelection || (running && selectedStepID != nil)).help("Delete what is selected (\u{232B})")
             Divider().frame(height: 16)
-            Button { model.arrangeSteps(project.id) } label: { Label("Tidy up", systemImage: "square.grid.3x2") }
+            Button { model.service.arrangeSteps(project.id) } label: { Label("Tidy up", systemImage: "square.grid.3x2") }
                 .controlSize(.small).disabled(running).help("Put the steps back in rows")
             Button { confirmReset = true } label: { Label("Standard process", systemImage: "arrow.counterclockwise") }
                 .controlSize(.small).disabled(running)
@@ -359,20 +359,20 @@ struct ProcessEditorView: View {
     private func add(_ kind: StepKind) {
         // Below the lowest step, so a new step never lands on top of another one.
         let y = (project.steps.map { $0.y }.max() ?? 0) + ProjectFlow.rowHeight
-        if let id = model.addStep(project.id, kind: kind, at: CGPoint(x: 40, y: y)) { sel = .step(id) }
+        if let id = model.service.addStep(project.id, kind: kind, at: CGPoint(x: 40, y: y)) { sel = .step(id) }
     }
 
     private func addNote() {
         let y = (project.steps.map { $0.y }.max() ?? 0) + ProjectFlow.rowHeight
-        sel = .note(model.addNote(project.id, at: CGPoint(x: 40, y: y)))
+        sel = .note(model.service.addNote(project.id, at: CGPoint(x: 40, y: y)))
     }
 
     /// The + at an open output: a new step connected to that output.
     private func addAfter(_ step: FlowStep, _ condition: EdgeCondition, kind: StepKind) {
         let r = rect(step)
         let point = CGPoint(x: r.maxX + 110, y: r.minY + (condition == .fail ? ProjectFlow.rowHeight * 0.8 : 0))
-        guard let id = model.addStep(project.id, kind: kind, at: point) else { return }
-        model.connect(project.id, from: step.id, to: id, condition: condition)
+        guard let id = model.service.addStep(project.id, kind: kind, at: point) else { return }
+        model.service.connect(project.id, from: step.id, to: id, condition: condition)
         sel = .step(id)
     }
 
@@ -569,7 +569,7 @@ struct ProcessEditorView: View {
             .buttonStyle(.plain)
             .help("Select this arrow")
             if chosen && !running {
-                Button { model.setEdge(project.id, edge.id, condition: nil); sel = nil } label: {
+                Button { model.service.setEdge(project.id, edge.id, condition: nil); sel = nil } label: {
                     Image(systemName: "trash.fill").font(.system(size: 11)).foregroundStyle(.white)
                         .frame(width: 24, height: 24).background(Circle().fill(Color.red))
                 }
@@ -593,8 +593,8 @@ struct ProcessEditorView: View {
                     guard let target = project.steps.first(where: { rect($0).insetBy(dx: -16, dy: -16).contains(g.location) }) else { return }
                     let side = nearestSide(target, to: g.location)
                     let newID: String?
-                    if end == .finish { newID = model.reconnect(project.id, edge.id, to: target.id, fromSide: edge.fromSide, toSide: side) }
-                    else { newID = model.reconnect(project.id, edge.id, from: target.id, fromSide: side, toSide: edge.toSide) }
+                    if end == .finish { newID = model.service.reconnect(project.id, edge.id, to: target.id, fromSide: edge.fromSide, toSide: side) }
+                    else { newID = model.service.reconnect(project.id, edge.id, from: target.id, fromSide: side, toSide: edge.toSide) }
                     if let newID { sel = .edge(newID) } else { flashRejected() }
                 })
             .help(end == .finish ? "Drag to change where the arrow ends" : "Drag to change where the arrow starts")
@@ -650,7 +650,7 @@ struct ProcessEditorView: View {
                 sel = .doc(step.id, doc.id); picked = []
             }
             .onEnded { _ in
-                if let p = docMoving[key] { model.moveDocument(project.id, step.id, doc.id, to: p) }
+                if let p = docMoving[key] { model.service.moveDocument(project.id, step.id, doc.id, to: p) }
                 docMoving[key] = nil; docStart[key] = nil
             })
         .onTapGesture { sel = .doc(step.id, doc.id); picked = [] }
@@ -681,7 +681,7 @@ struct ProcessEditorView: View {
                         noteResizing[note.id] = CGSize(width: max(100, note.width + g.translation.width), height: max(60, note.height + g.translation.height))
                     }
                     .onEnded { _ in
-                        if let r = noteResizing[note.id] { model.editNote(project.id, note.id) { $0.width = r.width; $0.height = r.height } }
+                        if let r = noteResizing[note.id] { model.service.editNote(project.id, note.id) { $0.width = r.width; $0.height = r.height } }
                         noteResizing[note.id] = nil
                     })
         }
@@ -798,7 +798,7 @@ struct ProcessEditorView: View {
         guard !running else { return }
         guard let target = project.steps.first(where: { $0.id != id && rect($0).insetBy(dx: -16, dy: -16).contains(point) }) else { return }
         let toSide = nearestSide(target, to: point)
-        if model.connect(project.id, from: id, to: target.id, condition: condition, fromSide: side, toSide: toSide) {
+        if model.service.connect(project.id, from: id, to: target.id, condition: condition, fromSide: side, toSide: toSide) {
             sel = .edge("\(id)->\(target.id)")
         } else {
             flashRejected()
@@ -807,7 +807,7 @@ struct ProcessEditorView: View {
 
     private func subtitle(_ step: FlowStep) -> String {
         if step.kind == .approval { return "you decide" }
-        let names = step.agentIDs.compactMap { id in model.projectAgents(project).first(where: { $0.id == id })?.firstName }
+        let names = step.agentIDs.compactMap { id in model.service.projectAgents(project).first(where: { $0.id == id })?.firstName }
         if let first = names.first { return names.count > 1 ? "\(first) +\(names.count - 1)" : first }
         if let role = step.role { return role.title }
         return "pick who does it"
@@ -859,11 +859,11 @@ struct ProcessEditorView: View {
 
     private var executeButton: some View {
         let waiting = project.steps.contains { $0.status == .waiting }
-        let blocked = !model.missingTeams(for: project).isEmpty || project.steps.isEmpty
+        let blocked = !model.service.missingTeams(for: project).isEmpty || project.steps.isEmpty
         return Button {
-            if running { model.cancelProject(project.id) }
-            else if project.isFinished { model.startProject(project.id, all: true) }
-            else { model.startProject(project.id) }
+            if running { model.service.cancelProject(project.id) }
+            else if project.isFinished { model.service.startProject(project.id, all: true) }
+            else { model.service.startProject(project.id) }
         } label: {
             Label(running ? "Stop" : project.isFinished ? "Run again" : waiting ? "Continue (waiting for approval)" : "Execute process",
                   systemImage: running ? "stop.fill" : "play.fill")
@@ -888,10 +888,10 @@ private struct OutputInspector: View {
     @State private var draft = ""
     @FocusState private var focused: Bool
 
-    private var running: Bool { model.isRunning(project.id) }
+    private var running: Bool { model.service.isRunning(project.id) }
     private var editablePath: Bool { !doc.primary || step.kind == .task }
     private var fileURL: URL { project.folderURL.appendingPathComponent(doc.path) }
-    private func commit() { if draft != doc.path { model.renameOutput(project.id, step.id, doc.id, to: draft) } }
+    private func commit() { if draft != doc.path { model.service.renameOutput(project.id, step.id, doc.id, to: draft) } }
 
     var body: some View {
         let users = project.consumers(of: step.id, file: doc.path)
@@ -902,7 +902,7 @@ private struct OutputInspector: View {
                 Text("Document").font(.title3.weight(.semibold))
                 Spacer()
                 if !doc.primary {
-                    Button(role: .destructive) { model.removeOutput(project.id, step.id, doc.id); select(.step(step.id)) } label: { Image(systemName: "trash") }
+                    Button(role: .destructive) { model.service.removeOutput(project.id, step.id, doc.id); select(.step(step.id)) } label: { Image(systemName: "trash") }
                         .help("Remove this output").disabled(running)
                 }
             }
@@ -922,7 +922,7 @@ private struct OutputInspector: View {
 
             if !doc.primary {
                 Text("What should it contain?").font(.callout.weight(.semibold))
-                TextEditor(text: Binding(get: { doc.note }, set: { v in model.editOutput(project.id, step.id, doc.id) { $0.note = v } }))
+                TextEditor(text: Binding(get: { doc.note }, set: { v in model.service.editOutput(project.id, step.id, doc.id) { $0.note = v } }))
                     .font(.body).frame(height: 90).overlay(RoundedRectangle(cornerRadius: 6).stroke(Theme.stroke))
             }
 
@@ -933,12 +933,12 @@ private struct OutputInspector: View {
                 HStack(spacing: 6) {
                     Button { select(.step(user.id)) } label: { Label(user.title, systemImage: user.kind.icon).lineLimit(1) }.buttonStyle(.plain)
                     Spacer()
-                    Button { model.removeInput(project.id, from: user.id, FlowInput(step: step.id, file: doc.path)) } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
+                    Button { model.service.removeInput(project.id, from: user.id, FlowInput(step: step.id, file: doc.path)) } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
                         .buttonStyle(.plain).disabled(running).help("Stop using it as an input")
                 }
             }
             Menu {
-                ForEach(candidates) { c in Button { model.addInput(project.id, to: c.id, from: step.id, file: doc.path) } label: { Label(c.title, systemImage: c.kind.icon) } }
+                ForEach(candidates) { c in Button { model.service.addInput(project.id, to: c.id, from: step.id, file: doc.path) } label: { Label(c.title, systemImage: c.kind.icon) } }
             } label: { Label("Use as input in\u{2026}", systemImage: "arrow.right.doc.on.clipboard") }
                 .menuStyle(.borderlessButton).fixedSize().disabled(running || candidates.isEmpty)
 
@@ -1034,16 +1034,16 @@ private struct NoteInspector: View {
             HStack {
                 Label("Note", systemImage: "note.text").font(.title3.weight(.semibold))
                 Spacer()
-                Button(role: .destructive) { model.removeNote(projectID, note.id); onRemove() } label: { Image(systemName: "trash") }.help("Delete this note")
+                Button(role: .destructive) { model.service.removeNote(projectID, note.id); onRemove() } label: { Image(systemName: "trash") }.help("Delete this note")
             }
-            TextEditor(text: Binding(get: { note.text }, set: { v in model.editNote(projectID, note.id) { $0.text = v } }))
+            TextEditor(text: Binding(get: { note.text }, set: { v in model.service.editNote(projectID, note.id) { $0.text = v } }))
                 .font(.body).frame(minHeight: 150)
                 .overlay(RoundedRectangle(cornerRadius: 6).stroke(Theme.stroke))
             HStack(spacing: 8) {
                 ForEach(FlowNote.Color.allCases, id: \.self) { c in
                     Circle().fill(NoteStyle.fill(c)).frame(width: 22, height: 22)
                         .overlay(Circle().stroke(note.color == c ? Theme.green : Color.black.opacity(0.2), lineWidth: note.color == c ? 2.5 : 1))
-                        .onTapGesture { model.editNote(projectID, note.id) { $0.color = c } }
+                        .onTapGesture { model.service.editNote(projectID, note.id) { $0.color = c } }
                 }
             }
             Text("Notes are only for people. Agents never read them. Drag the corner to resize.").font(.caption).foregroundStyle(.tertiary)
@@ -1057,7 +1057,7 @@ private struct EdgeInspector: View {
     let edge: FlowEdge
     let select: (ProcessEditorView.Selection?) -> Void
 
-    private var running: Bool { model.isRunning(project.id) }
+    private var running: Bool { model.service.isRunning(project.id) }
 
     var body: some View {
         let from = project.step(edge.from)?.title ?? edge.from
@@ -1066,17 +1066,17 @@ private struct EdgeInspector: View {
             HStack {
                 Label(edge.loop ? "Rework loop" : "Connection", systemImage: edge.loop ? "arrow.triangle.2.circlepath" : "arrow.right").font(.title3.weight(.semibold))
                 Spacer()
-                Button(role: .destructive) { model.setEdge(project.id, edge.id, condition: nil); select(nil) } label: { Image(systemName: "trash") }
+                Button(role: .destructive) { model.service.setEdge(project.id, edge.id, condition: nil); select(nil) } label: { Image(systemName: "trash") }
                     .help("Remove this connection").disabled(running)
             }
             Text("\(from)  \u{2192}  \(to)").font(.body)
-            TextField("Text on the arrow (optional)", text: Binding(get: { edge.label }, set: { model.setEdgeLabel(project.id, edge.id, $0) }))
+            TextField("Text on the arrow (optional)", text: Binding(get: { edge.label }, set: { model.service.setEdgeLabel(project.id, edge.id, $0) }))
                 .textFieldStyle(.roundedBorder)
-            Picker("Leaves from", selection: Binding(get: { edge.fromSide }, set: { model.reconnect(project.id, edge.id, fromSide: $0, toSide: edge.toSide) })) {
+            Picker("Leaves from", selection: Binding(get: { edge.fromSide }, set: { model.service.reconnect(project.id, edge.id, fromSide: $0, toSide: edge.toSide) })) {
                 Text("Automatic").tag(FlowSide?.none)
                 ForEach(FlowSide.allCases, id: \.self) { Text($0.label).tag(FlowSide?.some($0)) }
             }.disabled(running)
-            Picker("Enters at", selection: Binding(get: { edge.toSide }, set: { model.reconnect(project.id, edge.id, fromSide: edge.fromSide, toSide: $0) })) {
+            Picker("Enters at", selection: Binding(get: { edge.toSide }, set: { model.service.reconnect(project.id, edge.id, fromSide: edge.fromSide, toSide: $0) })) {
                 Text("Automatic").tag(FlowSide?.none)
                 ForEach(FlowSide.allCases, id: \.self) { Text($0.label).tag(FlowSide?.some($0)) }
             }.disabled(running)
@@ -1084,17 +1084,17 @@ private struct EdgeInspector: View {
                 Text("Followed when \(from) fails. The work goes back to \(to), at most \(ProjectFlow.maxLoops) times (used: \(edge.rounds)).")
                     .font(.callout).foregroundStyle(.secondary)
             } else {
-                Picker("Followed", selection: Binding(get: { edge.condition }, set: { model.setEdge(project.id, edge.id, condition: $0) })) {
+                Picker("Followed", selection: Binding(get: { edge.condition }, set: { model.service.setEdge(project.id, edge.id, condition: $0) })) {
                     ForEach(EdgeCondition.allCases, id: \.self) { Text($0.label).tag($0) }
                 }.disabled(running)
                 Divider()
                 Text("Put a step on this connection").font(.callout.weight(.semibold))
-                Button { if let id = model.insertStep(project.id, kind: .approval, on: edge.id) { select(.step(id)) } } label: {
+                Button { if let id = model.service.insertStep(project.id, kind: .approval, on: edge.id) { select(.step(id)) } } label: {
                     Label("Add a human approval here", systemImage: "hand.raised.fill")
                 }.disabled(running)
                 Menu {
                     ForEach(StepKind.palette.filter { $0 != .approval }, id: \.self) { k in
-                        Button { if let id = model.insertStep(project.id, kind: k, on: edge.id) { select(.step(id)) } } label: { Label(k.label, systemImage: k.icon) }
+                        Button { if let id = model.service.insertStep(project.id, kind: k, on: edge.id) { select(.step(id)) } } label: { Label(k.label, systemImage: k.icon) }
                     }
                 } label: { Label("Add another step here", systemImage: "plus.circle") }.disabled(running)
             }
@@ -1110,9 +1110,9 @@ private struct StepInspector: View {
     let step: FlowStep
     let select: (ProcessEditorView.Selection?) -> Void
 
-    private var running: Bool { model.isRunning(project.id) }
+    private var running: Bool { model.service.isRunning(project.id) }
 
-    private func edit(_ change: @escaping (inout FlowStep) -> Void) { model.editStep(project.id, step.id, change) }
+    private func edit(_ change: @escaping (inout FlowStep) -> Void) { model.service.editStep(project.id, step.id, change) }
 
     private func title(_ id: String) -> String { project.step(id)?.title ?? id }
 
@@ -1122,9 +1122,9 @@ private struct StepInspector: View {
                 Image(systemName: step.kind.icon).foregroundStyle(step.kind == .approval ? .orange : Theme.green)
                 Text(step.kind.label).font(.title3.weight(.semibold))
                 Spacer()
-                Button { if let n = model.duplicateStep(project.id, step.id) { select(.step(n)) } } label: { Image(systemName: "plus.square.on.square") }
+                Button { if let n = model.service.duplicateStep(project.id, step.id) { select(.step(n)) } } label: { Image(systemName: "plus.square.on.square") }
                     .help("Duplicate this step").disabled(running)
-                Button(role: .destructive) { model.removeStep(project.id, step.id); select(nil) } label: { Image(systemName: "trash") }
+                Button(role: .destructive) { model.service.removeStep(project.id, step.id); select(nil) } label: { Image(systemName: "trash") }
                     .help("Remove this step").disabled(running)
             }
             TextField("Name", text: Binding(get: { step.name }, set: { v in edit { $0.name = v } }), prompt: Text(FlowStep(kind: step.kind, env: step.env).title))
@@ -1172,7 +1172,7 @@ private struct StepInspector: View {
 
     /// Who does the step. Several agents work one after the other; each improves on the previous one's work.
     @ViewBuilder private var agents: some View {
-        let all = model.projectAgents(project)
+        let all = model.service.projectAgents(project)
         let chosen = step.agentIDs.compactMap { id in all.first { $0.id == id } }
         let available = all.filter { p in !step.agentIDs.contains(p.id) }
         let wanted = step.role?.title
@@ -1197,7 +1197,7 @@ private struct StepInspector: View {
                     Button { model.companySheet = .editAgent(person, teamID: team.id) } label: { Image(systemName: "pencil.circle").foregroundStyle(.secondary) }
                         .buttonStyle(.plain).help("Edit this agent's settings")
                 }
-                Button { model.removeStepAgent(project.id, step.id, person.id) } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
+                Button { model.service.removeStepAgent(project.id, step.id, person.id) } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
                     .buttonStyle(.plain).disabled(running).help("Remove this agent from the step")
             }
         }
@@ -1205,13 +1205,13 @@ private struct StepInspector: View {
             ForEach(order, id: \.self) { cap in
                 if let people = grouped[cap] {
                     Section(cap) {
-                        ForEach(people) { p in Button("\(p.name) \u{00B7} \(p.role) \u{00B7} \(usageLabel(p.id))") { model.addStepAgent(project.id, step.id, p.id) } }
+                        ForEach(people) { p in Button("\(p.name) \u{00B7} \(p.role) \u{00B7} \(usageLabel(p.id))") { model.service.addStepAgent(project.id, step.id, p.id) } }
                     }
                 }
             }
             Divider()
             Button("New agent\u{2026}") {
-                if let team = model.homeTeamID() { model.pendingStepAgent = (project.id, step.id); model.companySheet = .newAgent(teamID: team) }
+                if let team = model.service.homeTeamID() { model.pendingStepAgent = (project.id, step.id); model.companySheet = .newAgent(teamID: team) }
             }
         } label: { Label("Add agent\u{2026}", systemImage: "person.crop.circle.badge.plus") }
             .menuStyle(.borderlessButton).fixedSize().disabled(running)
@@ -1219,7 +1219,7 @@ private struct StepInspector: View {
     }
 
     private func usageLabel(_ id: String) -> String {
-        let n = model.usage(of: id).count
+        let n = model.service.usage(of: id).count
         return n == 0 ? "not used yet" : n == 1 ? "in 1 project" : "in \(n) projects"
     }
 
@@ -1233,12 +1233,12 @@ private struct StepInspector: View {
                 Button { select(.doc(step.id, doc.id)) } label: { Text(doc.path).font(.callout).lineLimit(1).truncationMode(.middle) }.buttonStyle(.plain)
                 Spacer()
                 if !doc.primary {
-                    Button { model.removeOutput(project.id, step.id, doc.id) } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
+                    Button { model.service.removeOutput(project.id, step.id, doc.id) } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
                         .buttonStyle(.plain).disabled(running).help("Remove this output")
                 }
             }
         }
-        Button { if let id = model.addOutput(project.id, step.id) { select(.doc(step.id, id)) } } label: { Label("Add output\u{2026}", systemImage: "doc.badge.plus") }
+        Button { if let id = model.service.addOutput(project.id, step.id) { select(.doc(step.id, id)) } } label: { Label("Add output\u{2026}", systemImage: "doc.badge.plus") }
             .disabled(running)
 
         Text("Inputs").font(.callout.weight(.semibold)).padding(.top, 4)
@@ -1253,7 +1253,7 @@ private struct StepInspector: View {
                     Text("from \(project.step(input.step)?.title ?? input.step)").font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
-                Button { model.removeInput(project.id, from: step.id, input) } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
+                Button { model.service.removeInput(project.id, from: step.id, input) } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
                     .buttonStyle(.plain).disabled(running).help("Remove this input")
             }
         }
@@ -1262,7 +1262,7 @@ private struct StepInspector: View {
                 ForEach(others) { other in
                     Section(other.title) {
                         ForEach(other.documents) { doc in
-                            Button(doc.path) { model.addInput(project.id, to: step.id, from: other.id, file: doc.path) }
+                            Button(doc.path) { model.service.addInput(project.id, to: step.id, from: other.id, file: doc.path) }
                                 .disabled(step.inputs.contains { $0.step == other.id && $0.file == doc.path })
                         }
                     }
@@ -1271,7 +1271,7 @@ private struct StepInspector: View {
                 .menuStyle(.borderlessButton).fixedSize().disabled(running || others.isEmpty)
             Button("From connected steps") {
                 for e in project.edges where !e.loop && e.to == step.id {
-                    for doc in project.step(e.from)?.documents ?? [] { model.addInput(project.id, to: step.id, from: e.from, file: doc.path) }
+                    for doc in project.step(e.from)?.documents ?? [] { model.service.addInput(project.id, to: step.id, from: e.from, file: doc.path) }
                 }
             }
             .controlSize(.small).disabled(running).help("Add every output of the steps that lead into this one")
@@ -1292,10 +1292,10 @@ private struct StepInspector: View {
         }
         Menu {
             if step.kind.branches {
-                Menu("On pass, go to") { ForEach(others) { t in Button(t.title) { model.connect(project.id, from: step.id, to: t.id, condition: .pass) } } }
-                Menu("On fail, go to") { ForEach(others) { t in Button(t.title) { model.connect(project.id, from: step.id, to: t.id, condition: .fail) } } }
+                Menu("On pass, go to") { ForEach(others) { t in Button(t.title) { model.service.connect(project.id, from: step.id, to: t.id, condition: .pass) } } }
+                Menu("On fail, go to") { ForEach(others) { t in Button(t.title) { model.service.connect(project.id, from: step.id, to: t.id, condition: .fail) } } }
             } else {
-                ForEach(others) { t in Button(t.title) { model.connect(project.id, from: step.id, to: t.id) } }
+                ForEach(others) { t in Button(t.title) { model.service.connect(project.id, from: step.id, to: t.id) } }
             }
         } label: { Label("Connect to\u{2026}", systemImage: "arrow.right.circle") }
             .menuStyle(.borderlessButton).fixedSize().disabled(running || others.isEmpty)
@@ -1305,7 +1305,7 @@ private struct StepInspector: View {
         HStack(spacing: 6) {
             Button { select(.edge(e.id)) } label: { Text(text).font(.callout).lineLimit(1) }.buttonStyle(.plain)
             Spacer()
-            Button { model.setEdge(project.id, e.id, condition: nil) } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
+            Button { model.service.setEdge(project.id, e.id, condition: nil) } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
                 .buttonStyle(.plain).disabled(running).help("Remove this connection")
         }
     }

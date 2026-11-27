@@ -67,8 +67,8 @@ struct CompanyView: View {
                     Spacer()
                     Button("Open") { model.openProject = project.id }.controlSize(.small)
                     Button(role: .destructive) { projectToDelete = project } label: { Image(systemName: "trash") }
-                        .controlSize(.small).disabled(model.isRunning(project.id))
-                        .help(model.isRunning(project.id) ? "Stop the project first" : "Delete this project from the list")
+                        .controlSize(.small).disabled(model.service.isRunning(project.id))
+                        .help(model.service.isRunning(project.id) ? "Stop the project first" : "Delete this project from the list")
                 }
                 .padding(10)
                 .background(RoundedRectangle(cornerRadius: 10).fill(Theme.card))
@@ -77,7 +77,7 @@ struct CompanyView: View {
         }
         .confirmationDialog("Delete \(projectToDelete?.name ?? "this project")?", isPresented: Binding(get: { projectToDelete != nil }, set: { if !$0 { projectToDelete = nil } }), titleVisibility: .visible) {
             Button("Delete from the list", role: .destructive) {
-                if let p = projectToDelete { model.deleteProject(p.id) }
+                if let p = projectToDelete { model.service.deleteProject(p.id) }
                 projectToDelete = nil
             }
         } message: { Text("The project's files stay on disk. Its process and progress are removed.") }

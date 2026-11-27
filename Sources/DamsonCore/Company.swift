@@ -74,18 +74,21 @@ public struct Company: Codable, Equatable, Sendable {
     public static let maxTeams = 10
     public static let maxMembers = 12
 
-    static var fileURL: URL {
+    public static var fileURL: URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         return base.appendingPathComponent("Damson/company.json")
     }
 
-    public static func load() -> Company? {
+    public static func load() -> Company? { load(from: fileURL) }
+
+    public static func load(from fileURL: URL) -> Company? {
         guard let data = try? Data(contentsOf: fileURL) else { return nil }
         return try? JSONDecoder().decode(Company.self, from: data)
     }
 
-    public func save() {
-        let url = Self.fileURL
+    public func save() { save(to: Self.fileURL) }
+
+    public func save(to url: URL) {
         try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         if let data = try? JSONEncoder().encode(self) { try? data.write(to: url, options: .atomic) }
     }

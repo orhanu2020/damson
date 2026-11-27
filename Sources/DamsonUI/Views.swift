@@ -65,7 +65,7 @@ public struct RootView: View {
                     set: { if $0 { collapsedProjects.remove(project.id) } else { collapsedProjects.insert(project.id) } }
                 )) {
                     ForEach(project.orderedSteps) { step in
-                        let crew = model.stepCrew(project, step)
+                        let crew = model.service.stepCrew(project, step)
                         let key = project.id + step.id
                         let label = Label {
                             HStack {
@@ -245,7 +245,7 @@ struct ProcessApprovalBanner: View {
     }
 
     private func row(_ gate: Gate) -> some View {
-        let warning = model.gateWarning(gate.project, index: gate.index)
+        let warning = model.service.gateWarning(gate.project, index: gate.index)
         let report = gate.project.reportBefore(gate.index)
         let note = Binding(get: { notes[gate.id] ?? "" }, set: { notes[gate.id] = $0 })
         return VStack(alignment: .leading, spacing: 6) {
@@ -268,12 +268,12 @@ struct ProcessApprovalBanner: View {
             TextField("Note (optional)", text: note).textFieldStyle(.roundedBorder).font(.caption)
             HStack {
                 Button(warning == nil ? "Approve" : "Approve anyway") {
-                    model.approveGate(gate.project.id, gate.step.id, note: notes[gate.id] ?? "", anyway: true)
+                    model.service.approveGate(gate.project.id, gate.step.id, note: notes[gate.id] ?? "", anyway: true)
                     notes[gate.id] = nil
                 }
                 .buttonStyle(.borderedProminent).tint(warning == nil ? Theme.green : .orange)
                 Button("Reject", role: .destructive) {
-                    model.rejectGate(gate.project.id, gate.step.id, note: notes[gate.id] ?? "")
+                    model.service.rejectGate(gate.project.id, gate.step.id, note: notes[gate.id] ?? "")
                     notes[gate.id] = nil
                 }
             }

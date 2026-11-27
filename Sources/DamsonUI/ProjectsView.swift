@@ -62,8 +62,8 @@ private struct ProjectDetail: View {
         var id: String { rawValue }
     }
 
-    private var running: Bool { model.isRunning(project.id) }
-    private var missing: [TeamRole] { model.missingTeams(for: project) }
+    private var running: Bool { model.service.isRunning(project.id) }
+    private var missing: [TeamRole] { model.service.missingTeams(for: project) }
     private var files: [String] {
         let known = project.steps.flatMap { $0.documents.map { $0.path } } + ["reports/production-release.md"]
         var seen = Set<String>()
@@ -109,17 +109,17 @@ private struct ProjectDetail: View {
         .onChange(of: project.steps) { _, _ in reload() }
         .onAppear { openFile = files.last; reload(); draftBrief = project.brief }
         .sheet(item: $editingEnv) { env in
-            EnvironmentSheet(env: env) { model.updateEnvironment(project.id, $0) }
+            EnvironmentSheet(env: env) { model.service.updateEnvironment(project.id, $0) }
         }
         .alert("Rename project", isPresented: $renaming) {
             TextField("Project name", text: $renameDraft)
-            Button("Rename") { model.renameProject(project.id, to: renameDraft) }
+            Button("Rename") { model.service.renameProject(project.id, to: renameDraft) }
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("Only the name changes. The project folder keeps its name on disk.")
         }
         .confirmationDialog("Delete project \(project.name)?", isPresented: $confirmDelete, titleVisibility: .visible) {
-            Button("Delete from list (files stay on disk)", role: .destructive) { model.deleteProject(project.id) }
+            Button("Delete from list (files stay on disk)", role: .destructive) { model.service.deleteProject(project.id) }
         }
     }
 
@@ -131,12 +131,12 @@ private struct ProjectDetail: View {
                     .buttonStyle(.borderless).help("Rename the project")
                 Spacer()
                 if running {
-                    Button("Stop") { model.cancelProject(project.id) }
+                    Button("Stop") { model.service.cancelProject(project.id) }
                 } else if project.isFinished {
-                    Button("Run again") { model.startProject(project.id, all: true); tab = .progress }
+                    Button("Run again") { model.service.startProject(project.id, all: true); tab = .progress }
                 } else if !needsAction {
                     Button(project.steps.contains { $0.status == .failed || $0.status == .done } ? "Continue" : "Start") {
-                        model.startProject(project.id); tab = .progress
+                        model.service.startProject(project.id); tab = .progress
                     }
                     .buttonStyle(.borderedProminent).disabled(!missing.isEmpty || project.steps.isEmpty)
                 }
@@ -156,7 +156,7 @@ private struct ProjectDetail: View {
             Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
             Text("No agent can do these steps yet: \(missing.map { $0.title }.joined(separator: ", ")). Choose agents in the Process tab or add agents with that capability.").font(.callout)
             Spacer()
-            Button("Add standard agents") { model.setupDeliveryTeams() }
+            Button("Add standard agents") { model.service.setupDeliveryTeams() }
         }
         .padding(10)
         .background(RoundedRectangle(cornerRadius: 10).fill(Color.orange.opacity(0.12)))
@@ -172,7 +172,7 @@ private struct ProjectDetail: View {
                 .overlay(RoundedRectangle(cornerRadius: 8).stroke(Theme.stroke))
                 .disabled(running)
             HStack {
-                Button("Save requirements") { model.setBrief(project.id, draftBrief.trimmingCharacters(in: .whitespacesAndNewlines)) }
+                Button("Save requirements") { model.service.setBrief(project.id, draftBrief.trimmingCharacters(in: .whitespacesAndNewlines)) }
                     .disabled(draftBrief.trimmingCharacters(in: .whitespacesAndNewlines) == project.brief || running)
                 if draftBrief.trimmingCharacters(in: .whitespacesAndNewlines) != project.brief {
                     Text("Not saved yet").font(.caption).foregroundStyle(.orange)
@@ -189,7 +189,7 @@ private struct ProjectDetail: View {
             Text("Agents come from the shared pool. Choose who does each step in the Process tab: click a step and use Add agent.")
                 .font(.caption).foregroundStyle(.secondary)
             ForEach(rows) { step in
-                let crew = model.stepCrew(project, step)
+                let crew = model.service.stepCrew(project, step)
                 HStack(alignment: .top) {
                     Image(systemName: step.kind.icon).foregroundStyle(Theme.green).frame(width: 22)
                     Text(step.title).font(.subheadline.weight(.semibold)).frame(width: 190, alignment: .leading)
@@ -242,7 +242,7 @@ private struct ProjectDetail: View {
             }
             Spacer()
             if step.status == .failed && !running {
-                Button("Retry") { model.startProject(project.id, from: step.id) }.controlSize(.small)
+                Button("Retry") { model.service.startProject(project.id, from: step.id) }.controlSize(.small)
             }
         }
         .padding(12)
@@ -252,7 +252,7 @@ private struct ProjectDetail: View {
 
     /// An approval gate. Only these buttons (or the user's own words) pass it.
     private func gateRow(_ step: FlowStep, index: Int) -> some View {
-        let warning = step.status == .waiting ? model.gateWarning(project, index: index) : nil
+        let warning = step.status == .waiting ? model.service.gateWarning(project, index: index) : nil
         let report = project.reportBefore(index)
         return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 12) {
@@ -275,14 +275,14 @@ private struct ProjectDetail: View {
                 TextField("Note (optional)", text: $gateNote).textFieldStyle(.roundedBorder).font(.caption)
                 HStack {
                     Button(warning == nil ? "Approve" : "Approve anyway") {
-                        model.approveGate(project.id, step.id, note: gateNote, anyway: true); gateNote = ""
+                        model.service.approveGate(project.id, step.id, note: gateNote, anyway: true); gateNote = ""
                     }
                     .buttonStyle(.borderedProminent).tint(warning == nil ? Theme.green : .orange)
-                    Button("Reject", role: .destructive) { model.rejectGate(project.id, step.id, note: gateNote); gateNote = "" }
+                    Button("Reject", role: .destructive) { model.service.rejectGate(project.id, step.id, note: gateNote); gateNote = "" }
                 }
             } else if step.status == .rejected {
                 Text("Rejected\(step.note.isEmpty ? "" : ": \(step.note)")").font(.caption).foregroundStyle(.red)
-                Button("Reopen") { model.reopenGate(project.id, step.id) }.controlSize(.small)
+                Button("Reopen") { model.service.reopenGate(project.id, step.id) }.controlSize(.small)
             } else if step.status == .done && !step.note.isEmpty {
                 Text("Approved: \(step.note)").font(.caption).foregroundStyle(.secondary)
             }
@@ -420,7 +420,7 @@ struct NewProjectSheet: View {
     }
 
     private func create() {
-        let p = model.createProject(name: name.trimmingCharacters(in: .whitespaces), brief: brief.trimmingCharacters(in: .whitespacesAndNewlines), pictures: pictures,
+        let p = model.service.createProject(name: name.trimmingCharacters(in: .whitespaces), brief: brief.trimmingCharacters(in: .whitespacesAndNewlines), pictures: pictures,
                                  links: linksText.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty })
         onCreate(p)
         dismiss()
@@ -478,7 +478,7 @@ struct ProjectModeButton: View {
 
     private func choose(_ mode: ProjectMode) {
         shown = false
-        if mode == .bypass && project.mode != .bypass { confirmBypass = true } else { model.setMode(project.id, mode) }
+        if mode == .bypass && project.mode != .bypass { confirmBypass = true } else { model.service.setMode(project.id, mode) }
     }
 
     var body: some View {
@@ -520,7 +520,7 @@ struct ProjectModeButton: View {
             .padding(.bottom, 4)
         }
         .confirmationDialog("Let agents work without asking?", isPresented: $confirmBypass, titleVisibility: .visible) {
-            Button("Bypass permissions", role: .destructive) { model.setMode(project.id, .bypass) }
+            Button("Bypass permissions", role: .destructive) { model.service.setMode(project.id, .bypass) }
         } message: {
             Text("Agents will change files, run any command and deploy without showing approval cards, including dangerous ones. Only the approval steps you put in the process still wait for you.")
         }
@@ -548,7 +548,7 @@ private struct ExamplesSection: View {
             HStack {
                 Text("Examples").font(.headline)
                 Spacer()
-                Button { model.addExamplePictures(project.id, PastedImage.choose()); reload() } label: { Label("Add pictures", systemImage: "photo.badge.plus") }
+                Button { model.service.addExamplePictures(project.id, PastedImage.choose()); reload() } label: { Label("Add pictures", systemImage: "photo.badge.plus") }
                     .disabled(running)
             }
             Text("Pictures and links the agents use as examples. They take ideas from them and decide for themselves; they are not the exact answer.")
@@ -564,7 +564,7 @@ private struct ExamplesSection: View {
                                 .overlay(RoundedRectangle(cornerRadius: 8).stroke(Theme.stroke))
                                 .overlay(alignment: .topTrailing) {
                                     if !running {
-                                        Button { model.removeExample(project.id, file: file); reload() } label: {
+                                        Button { model.service.removeExample(project.id, file: file); reload() } label: {
                                             Image(systemName: "xmark.circle.fill").foregroundStyle(.white, Color.black.opacity(0.65))
                                         }.buttonStyle(.plain).padding(4)
                                     }
@@ -589,14 +589,14 @@ private struct ExamplesSection: View {
                 .overlay(RoundedRectangle(cornerRadius: 8).stroke(Theme.stroke))
                 .disabled(running)
             HStack {
-                Button("Save links") { model.setExampleLinks(project.id, links); savedLinks = linksText }
+                Button("Save links") { model.service.setExampleLinks(project.id, links); savedLinks = linksText }
                     .disabled(linksText == savedLinks || running)
                 if linksText != savedLinks { Text("Not saved yet").font(.caption).foregroundStyle(.orange) }
             }
         }
         .onDrop(of: [.image, .fileURL], isTargeted: nil) { providers in
             guard !running else { return false }
-            PastedImage.load(from: providers) { model.addExamplePictures(project.id, $0); reload() }
+            PastedImage.load(from: providers) { model.service.addExamplePictures(project.id, $0); reload() }
             return true
         }
         .onAppear(perform: reload)

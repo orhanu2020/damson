@@ -18,7 +18,7 @@ struct AgentsView: View {
                 Text("Agents").font(.title2.weight(.semibold))
                 Text("\(people.count) in the pool").font(.caption).foregroundStyle(.secondary)
                 Spacer()
-                Button { model.setupDeliveryTeams() } label: { Label("Add standard agents", systemImage: "person.crop.circle.badge.checkmark") }
+                Button { model.service.setupDeliveryTeams() } label: { Label("Add standard agents", systemImage: "person.crop.circle.badge.checkmark") }
                     .controlSize(.small).help("Adds the standard agents for the delivery process that are missing")
                 Button { startNew() } label: { Label("Add agent", systemImage: "plus.circle.fill") }
                     .buttonStyle(.borderedProminent).tint(Theme.green)
@@ -38,7 +38,7 @@ struct AgentsView: View {
     }
 
     private func startNew() {
-        newTeamID = model.homeTeamID() ?? model.company.teams.first?.id ?? ""
+        newTeamID = model.service.homeTeamID() ?? model.company.teams.first?.id ?? ""
         revision += 1
         selection = "new"
     }
@@ -52,7 +52,7 @@ struct AgentsView: View {
     }
 
     private func usageText(_ id: String) -> String {
-        let n = model.usage(of: id).count
+        let n = model.service.usage(of: id).count
         return n == 0 ? "not used" : n == 1 ? "1 project" : "\(n) projects"
     }
 
@@ -86,7 +86,7 @@ struct AgentsView: View {
 
     /// Where the agent works: each project with its steps.
     private func usageBlock(_ person: Person) -> some View {
-        let used = model.usage(of: person.id)
+        let used = model.service.usage(of: person.id)
         return VStack(alignment: .leading, spacing: 6) {
             Text("Used in \(used.count) project\(used.count == 1 ? "" : "s")").font(.subheadline.weight(.semibold))
             if used.isEmpty {

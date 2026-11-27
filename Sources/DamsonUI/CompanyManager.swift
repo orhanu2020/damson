@@ -48,7 +48,7 @@ struct AgentSheet: View {
         VStack(alignment: .leading, spacing: 14) {
             Text(person == nil ? "New agent" : "Edit agent").font(.headline)
             AgentForm(model: model, person: person, teamID: teamID, showTeam: true, presetCapability: presetCapability, onSaved: { id in
-                if person == nil, let p = model.pendingStepAgent { model.addStepAgent(p.project, p.step, id) }
+                if person == nil, let p = model.pendingStepAgent { model.service.addStepAgent(p.project, p.step, id) }
                 dismiss()
             }, onCancel: { dismiss() })
         }

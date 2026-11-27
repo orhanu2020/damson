@@ -29,14 +29,9 @@ extension AppModel {
 
     // MARK: Editing the company
 
-    private func newID() -> String { String(UUID().uuidString.prefix(8)).lowercased() }
+    func addTeam(name: String) { service.addTeam(name: name) }
+    func reloadSkills() { service.reloadSkills() }
 
-    func addTeam(name: String) {
-        guard company.teams.count < Company.maxTeams else { return }
-        company.teams.append(Team(id: newID(), name: name, members: []))
-    }
-
-    func reloadSkills() { skills = SkillStore.list() }
 
     func addPerson(_ person: Person, to teamID: String) {
         guard let i = company.teams.firstIndex(where: { $0.id == teamID }),
