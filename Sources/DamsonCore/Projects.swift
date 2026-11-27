@@ -772,7 +772,16 @@ public enum ProjectFlow {
     static func fold(_ s: String) -> String { CompanyCommandParser.fold(s) }
 
     public static let environmentNames = ["qa", "uat", "production"]
-    public static let folders = ["handoff", "app", "tests", "environments", "deploy", "reports"]
+    public static let folders = ["handoff", "handoff/examples", "app", "tests", "environments", "deploy", "reports"]
+    public static let examplesFolder = "handoff/examples"
+    /// Pictures the user attached when defining the project: examples of the look and behaviour wanted.
+    public static let maxInlineExamples = 20
+
+    public static func exampleFiles(in project: Project) -> [String] {
+        let dir = project.folderURL.appendingPathComponent(examplesFolder)
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []
+        return names.filter { !$0.hasPrefix(".") }.sorted().map { "\(examplesFolder)/\($0)" }
+    }
 
     /// brief -> requirements -> design -> build -> review, then for each environment:
     /// approval, provision, deploy (and test, except in the last environment).
@@ -928,11 +937,33 @@ public enum ProjectFlow {
         """
         You are working on the project "\(project.name)". Your working directory is the project folder; use relative paths.
         Folders: handoff/ (analysis and requirements, design, build notice), app/ (application source), tests/ (automated tests), environments/ (one file per environment: how it is provisioned and reached), deploy/ (one deploy notice per environment), reports/ (review and test reports, release report).
-        Do the job with your tools, thoroughly. Do not ask the user questions; where something is unclear, make a reasonable assumption and write it down.
+        \(exampleNote(project))Do the job with your tools, thoroughly. Do not ask the user questions; where something is unclear, make a reasonable assumption and write it down.
         When you are done, reply with a short plain summary (3 to 6 sentences) of what you produced.
         \(project.mode == .plan ? "PLAN MODE: you may only read. Do not change anything and do not run commands that change things. Write what you WOULD do (files you would create or change, commands you would run, risks) into your output file instead of doing it." : "")
 
         """
+    }
+
+    public static let linksFile = "handoff/examples/links.md"
+
+    /// Links to example applications or pages the user gave when defining the project.
+    public static func exampleLinks(in project: Project) -> [String] {
+        let text = (try? String(contentsOf: project.folderURL.appendingPathComponent(linksFile), encoding: .utf8)) ?? ""
+        return text.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+    }
+
+    private static func exampleNote(_ project: Project) -> String {
+        let files = exampleFiles(in: project).filter { $0 != linksFile }
+        let links = exampleLinks(in: project)
+        var note = ""
+        if !files.isEmpty {
+            let first = files.prefix(maxInlineExamples).count
+            note += "EXAMPLE PICTURES: the user attached \(files.count) example picture(s) showing the look, layout and behaviour wanted (\(examplesFolder)/). \(first) of them are attached to this message. They are examples, not exact specifications: study them, take ideas from them and decide yourself what fits the brief; say in your output which example influenced which decision. Files: \(files.joined(separator: ", ")).\n"
+        }
+        if !links.isEmpty {
+            note += "EXAMPLE LINKS: the user gave links to example applications or resources. They are inspiration, not the exact answer: open and check them (browser tools, or fetch them), learn what is useful, then decide for this project and note what you took from which link. Links: \(links.joined(separator: ", ")).\n"
+        }
+        return note
     }
 
     /// What the agent is told to do for a step. Everything it needs comes from files, not from another team's chat.

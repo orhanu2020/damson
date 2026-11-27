@@ -165,7 +165,7 @@ public final class DamsonEngine: @unchecked Sendable {
     /// All paths resolve inside `directory`, and writes there are free; everything else still goes through approval.
     /// Returns the agent's closing summary. Throws if the model cannot be reached.
     public func runTask(as person: Person, company: Company, instruction: String, directory: URL,
-                        stage: String, maxSteps: Int = 40, policy: TaskPolicy = .inherit,
+                        stage: String, maxSteps: Int = 40, policy: TaskPolicy = .inherit, images: [Data] = [],
                         onTool: @escaping @Sendable (String) -> Void) async throws -> String {
         let cfg = settings
         let system = Prompts.person(person, company: company, style: cfg.style, verbosity: .detailed, now: Date(), work: true)
@@ -174,7 +174,9 @@ public final class DamsonEngine: @unchecked Sendable {
         let sel = SkillStore.selection(for: person.skills, all: SkillStore.list())
         let context = ToolContext(taskID: "project-\(directory.lastPathComponent)", subtaskID: stage,
                                   scratchDir: directory, workspaceDir: directory, policy: policy)
-        var messages: [Message] = [Message(role: .user, text: instruction)]
+        var firstBlocks: [ContentBlock] = [.text(instruction)]
+        for data in images { firstBlocks.append(.image(mediaType: "image/png", data: data)) }
+        var messages: [Message] = [Message(role: .user, content: firstBlocks)]
         var lastText = ""
         for _ in 0..<maxSteps {
             try Task.checkCancellation()

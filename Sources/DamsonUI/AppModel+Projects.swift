@@ -71,6 +71,31 @@ extension AppModel {
         }
     }
 
+    func addExamplePictures(_ projectID: String, _ pictures: [Data]) {
+        guard let p = projects.first(where: { $0.id == projectID }) else { return }
+        prepareFolders(p)
+        let dir = p.folderURL.appendingPathComponent(ProjectFlow.examplesFolder)
+        var n = ProjectFlow.exampleFiles(in: p).count + 1
+        for data in pictures {
+            var url = dir.appendingPathComponent(String(format: "example-%02d.png", n))
+            while FileManager.default.fileExists(atPath: url.path) { n += 1; url = dir.appendingPathComponent(String(format: "example-%02d.png", n)) }
+            try? data.write(to: url); n += 1
+        }
+    }
+
+    func removeExample(_ projectID: String, file: String) {
+        guard let p = projects.first(where: { $0.id == projectID }), file.hasPrefix(ProjectFlow.examplesFolder + "/") else { return }
+        try? FileManager.default.removeItem(at: p.folderURL.appendingPathComponent(file))
+    }
+
+    func setExampleLinks(_ projectID: String, _ links: [String]) {
+        guard let p = projects.first(where: { $0.id == projectID }) else { return }
+        prepareFolders(p)
+        let url = p.folderURL.appendingPathComponent(ProjectFlow.linksFile)
+        if links.isEmpty { try? FileManager.default.removeItem(at: url) }
+        else { try? links.joined(separator: "\n").write(to: url, atomically: true, encoding: .utf8) }
+    }
+
     // MARK: Editing the process (not while it runs)
 
     func editStep(_ projectID: String, _ stepID: String, _ change: (inout FlowStep) -> Void) {
@@ -244,7 +269,7 @@ extension AppModel {
 
     // MARK: Projects
 
-    func createProject(name: String, brief: String) -> Project {
+    func createProject(name: String, brief: String, pictures: [Data] = [], links: [String] = []) -> Project {
         let base = settings.workspaceURL ?? FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
         var folder = base.appendingPathComponent(ProjectFlow.slug(name))
         var n = 2
@@ -254,6 +279,13 @@ extension AppModel {
         let project = Project(name: name, brief: brief, folder: folder.path)
         prepareFolders(project)
         try? brief.write(to: folder.appendingPathComponent("handoff/00-brief.md"), atomically: true, encoding: .utf8)
+        for (i, data) in pictures.enumerated() {
+            let name = String(format: "example-%02d.png", i + 1)
+            try? data.write(to: folder.appendingPathComponent("\(ProjectFlow.examplesFolder)/\(name)"))
+        }
+        if !links.isEmpty {
+            try? links.joined(separator: "\n").write(to: folder.appendingPathComponent(ProjectFlow.linksFile), atomically: true, encoding: .utf8)
+        }
         projects.insert(project, at: 0)
         return project
     }
@@ -390,6 +422,8 @@ extension AppModel {
         if let output { try? FileManager.default.removeItem(at: output) }
         for o in step.outputs { try? FileManager.default.removeItem(at: project.folderURL.appendingPathComponent(o.path)) }
         let instruction = ProjectFlow.instruction(for: step, project: project)
+        let examples = ProjectFlow.exampleFiles(in: project).prefix(ProjectFlow.maxInlineExamples)
+            .compactMap { try? Data(contentsOf: project.folderURL.appendingPathComponent($0)) }
         var bad = false
         do {
             var summary = ""
@@ -407,7 +441,7 @@ extension AppModel {
                     """
                 }
                 summary = try await engine.runTask(as: person, company: company, instruction: text,
-                                                   directory: project.folderURL, stage: step.id, policy: project.mode.policy(for: step)) { [weak self] tool in
+                                                   directory: project.folderURL, stage: step.id, policy: project.mode.policy(for: step), images: examples) { [weak self] tool in
                     Task { @MainActor in self?.log(id, "   \(person.firstName): \(tool)") }
                 }
                 personStatus[person.id] = nil

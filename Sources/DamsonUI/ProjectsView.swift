@@ -84,6 +84,7 @@ private struct ProjectDetail: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 18) {
                         requirementsSection
+                        ExamplesSection(model: model, project: project, running: running)
                         crewSection
                         environmentsSection
                     }
@@ -349,6 +350,9 @@ struct NewProjectSheet: View {
     let onCreate: (Project) -> Void
     @State private var name = ""
     @State private var brief = ""
+    @State private var pictures: [Data] = []
+    @State private var linksText = ""
+    @State private var pasteMonitor: Any?
 
     private var valid: Bool { !name.trimmingCharacters(in: .whitespaces).isEmpty && !brief.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
@@ -360,6 +364,39 @@ struct NewProjectSheet: View {
             TextEditor(text: $brief)
                 .frame(height: 160)
                 .overlay(RoundedRectangle(cornerRadius: 6).stroke(Theme.stroke))
+            HStack {
+                Text("Example pictures").font(.callout.weight(.semibold))
+                Text("\(pictures.count)").font(.caption).foregroundStyle(.secondary)
+                Spacer()
+                Button { pictures += PastedImage.choose() } label: { Label("Add pictures", systemImage: "photo.badge.plus") }
+            }
+            Text("Screens, sketches or apps you like. Steps use them as examples, not exact answers. Add as many as you want: choose files, drop them here or paste (\u{2318}V).")
+                .font(.caption).foregroundStyle(.secondary)
+            ScrollView {
+                if pictures.isEmpty {
+                    Text("No pictures yet").font(.caption).foregroundStyle(.secondary).frame(maxWidth: .infinity, minHeight: 60)
+                } else {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 64), spacing: 8)], spacing: 8) {
+                        ForEach(Array(pictures.enumerated()), id: \.offset) { i, data in
+                            PictureChip(data: data) { pictures.remove(at: i) }
+                        }
+                    }
+                    .padding(6)
+                }
+            }
+            .frame(height: 110)
+            .overlay(RoundedRectangle(cornerRadius: 6).stroke(Theme.stroke, style: StrokeStyle(lineWidth: 1, dash: [4])))
+            .onDrop(of: [.image, .fileURL], isTargeted: nil) { providers in
+                PastedImage.load(from: providers) { pictures += $0 }
+                return true
+            }
+            Text("Example links").font(.callout.weight(.semibold))
+            Text("One link per line: example applications or resources. Agents check them for ideas. They are examples, not the exact answer.")
+                .font(.caption).foregroundStyle(.secondary)
+            TextEditor(text: $linksText)
+                .font(.system(.caption, design: .monospaced))
+                .frame(height: 60)
+                .overlay(RoundedRectangle(cornerRadius: 6).stroke(Theme.stroke))
             Text("The project folder is created inside your workspace folder. Nothing runs until you press Start on the project.")
                 .font(.caption2).foregroundStyle(.secondary)
             HStack {
@@ -369,10 +406,22 @@ struct NewProjectSheet: View {
             }
         }
         .padding(20).frame(width: 520)
+        .onAppear {
+            pasteMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+                guard event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
+                      event.charactersIgnoringModifiers == "v" else { return event }
+                let found = PastedImage.fromPasteboard()
+                if found.isEmpty { return event }
+                pictures += found
+                return nil
+            }
+        }
+        .onDisappear { if let m = pasteMonitor { NSEvent.removeMonitor(m); pasteMonitor = nil } }
     }
 
     private func create() {
-        let p = model.createProject(name: name.trimmingCharacters(in: .whitespaces), brief: brief.trimmingCharacters(in: .whitespacesAndNewlines))
+        let p = model.createProject(name: name.trimmingCharacters(in: .whitespaces), brief: brief.trimmingCharacters(in: .whitespacesAndNewlines), pictures: pictures,
+                                 links: linksText.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty })
         onCreate(p)
         dismiss()
     }
@@ -475,5 +524,88 @@ struct ProjectModeButton: View {
         } message: {
             Text("Agents will change files, run any command and deploy without showing approval cards, including dangerous ones. Only the approval steps you put in the process still wait for you.")
         }
+    }
+}
+
+
+/// Example pictures and links of a project: shown, added and removed here. Agents use them as examples, not exact answers.
+private struct ExamplesSection: View {
+    @ObservedObject var model: AppModel
+    let project: Project
+    let running: Bool
+    @State private var files: [String] = []
+    @State private var linksText = ""
+    @State private var savedLinks = ""
+
+    private var links: [String] { Self.parse(linksText) }
+    private static func parse(_ t: String) -> [String] {
+        t.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+    }
+    private func url(_ file: String) -> URL { project.folderURL.appendingPathComponent(file) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("Examples").font(.headline)
+                Spacer()
+                Button { model.addExamplePictures(project.id, PastedImage.choose()); reload() } label: { Label("Add pictures", systemImage: "photo.badge.plus") }
+                    .disabled(running)
+            }
+            Text("Pictures and links the agents use as examples. They take ideas from them and decide for themselves; they are not the exact answer.")
+                .font(.caption).foregroundStyle(.secondary)
+            if files.isEmpty {
+                Text("No example pictures. Add some, or drop them here.").font(.caption).foregroundStyle(.secondary)
+            } else {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 110), spacing: 10)], spacing: 10) {
+                    ForEach(files, id: \.self) { file in
+                        if let image = NSImage(contentsOf: url(file)) {
+                            Image(nsImage: image).resizable().scaledToFill()
+                                .frame(height: 90).frame(maxWidth: .infinity).clipShape(RoundedRectangle(cornerRadius: 8))
+                                .overlay(RoundedRectangle(cornerRadius: 8).stroke(Theme.stroke))
+                                .overlay(alignment: .topTrailing) {
+                                    if !running {
+                                        Button { model.removeExample(project.id, file: file); reload() } label: {
+                                            Image(systemName: "xmark.circle.fill").foregroundStyle(.white, Color.black.opacity(0.65))
+                                        }.buttonStyle(.plain).padding(4)
+                                    }
+                                }
+                                .onTapGesture { NSWorkspace.shared.open(url(file)) }
+                                .help("Open \((file as NSString).lastPathComponent)")
+                        }
+                    }
+                }
+            }
+            Text("Links").font(.callout.weight(.semibold)).padding(.top, 4)
+            ForEach(links, id: \.self) { link in
+                if let u = URL(string: link), u.scheme != nil {
+                    Link(destination: u) { Label(link, systemImage: "link") }.font(.callout)
+                } else {
+                    Label(link, systemImage: "link").font(.callout).foregroundStyle(.secondary)
+                }
+            }
+            Text("One link per line.").font(.caption).foregroundStyle(.secondary)
+            TextEditor(text: $linksText)
+                .font(.system(.caption, design: .monospaced)).frame(height: 70)
+                .overlay(RoundedRectangle(cornerRadius: 8).stroke(Theme.stroke))
+                .disabled(running)
+            HStack {
+                Button("Save links") { model.setExampleLinks(project.id, links); savedLinks = linksText }
+                    .disabled(linksText == savedLinks || running)
+                if linksText != savedLinks { Text("Not saved yet").font(.caption).foregroundStyle(.orange) }
+            }
+        }
+        .onDrop(of: [.image, .fileURL], isTargeted: nil) { providers in
+            guard !running else { return false }
+            PastedImage.load(from: providers) { model.addExamplePictures(project.id, $0); reload() }
+            return true
+        }
+        .onAppear(perform: reload)
+        .onChange(of: project.id) { _ in reload() }
+    }
+
+    private func reload() {
+        files = ProjectFlow.exampleFiles(in: project).filter { $0 != ProjectFlow.linksFile }
+        linksText = ProjectFlow.exampleLinks(in: project).joined(separator: "\n")
+        savedLinks = linksText
     }
 }
