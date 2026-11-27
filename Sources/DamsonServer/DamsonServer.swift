@@ -6,7 +6,18 @@ import HTTPTypes
 import DamsonSupport
 import DamsonService
 
-public typealias DamsonContext = BasicWebSocketRequestContext
+/// Request context for every route: WebSocket-capable, and large bodies allowed (pictures as base64).
+public struct DamsonContext: RequestContext, WebSocketRequestContext {
+    public var coreContext: CoreRequestContextStorage
+    public let webSocket: WebSocketHandlerReference<Self>
+
+    public init(source: Source) {
+        self.coreContext = .init(source: source)
+        self.webSocket = .init()
+    }
+
+    public var maxUploadSize: Int { 64 * 1024 * 1024 }
+}
 
 /// The browser UI's server: REST under /api, live events on the /api/events WebSocket, the web app's files for everything else.
 /// Listens on 127.0.0.1 only. Every request passes `AccessGuard`.
@@ -46,6 +57,7 @@ public final class DamsonServer: @unchecked Sendable {
         let router = Router(context: DamsonContext.self)
         router.add(middleware: GuardMiddleware(server: self))
         addStateRoutes(to: router)
+        addProjectRoutes(to: router)
         addStaticRoutes(to: router)
         let bindPort = port ?? self.port
         return Application(

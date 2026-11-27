@@ -507,3 +507,10 @@ extension DamsonService {
 private extension Array {
     subscript(safe i: Int) -> Element? { indices.contains(i) ? self[i] : nil }
 }
+
+extension DamsonService {
+    /// Makes `isRunning(id)` true without running anything (tests).
+    func markRunningForTests(_ id: String) {
+        projectTasks[id] = Task { try? await Task.sleep(nanoseconds: 60_000_000_000) }
+    }
+}

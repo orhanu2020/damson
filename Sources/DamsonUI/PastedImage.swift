@@ -4,25 +4,8 @@ import UniformTypeIdentifiers
 
 /// Pictures for chat: from the clipboard, a file chooser or a drop. They are shrunk and kept as PNG data.
 enum PastedImage {
-    /// The longest side sent to the model; bigger pictures are scaled down.
-    static let maxSide: CGFloat = 1568
-
-    static func prepare(_ data: Data) -> Data? {
-        guard let image = NSImage(data: data), let rep = image.representations.first else { return nil }
-        let w = CGFloat(rep.pixelsWide > 0 ? rep.pixelsWide : Int(image.size.width))
-        let h = CGFloat(rep.pixelsHigh > 0 ? rep.pixelsHigh : Int(image.size.height))
-        guard w > 0, h > 0 else { return nil }
-        let scale = min(1, maxSide / max(w, h))
-        let size = NSSize(width: (w * scale).rounded(), height: (h * scale).rounded())
-        guard let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width), pixelsHigh: Int(size.height),
-                                            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
-                                            colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else { return nil }
-        NSGraphicsContext.saveGraphicsState()
-        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: bitmap)
-        image.draw(in: NSRect(origin: .zero, size: size), from: .zero, operation: .copy, fraction: 1)
-        NSGraphicsContext.restoreGraphicsState()
-        return bitmap.representation(using: .png, properties: [:])
-    }
+    /// Shrinks to 1568 px on the longest side and saves as PNG (shared with the web server).
+    static func prepare(_ data: Data) -> Data? { ImageShrinker.png(from: data) }
 
     static func prepare(url: URL) -> Data? {
         guard let type = UTType(filenameExtension: url.pathExtension), type.conforms(to: .image),
