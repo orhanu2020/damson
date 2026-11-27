@@ -43,9 +43,14 @@ public final class DamsonServer: @unchecked Sendable {
         self.guardBox = Locked(AccessGuard(port: port, token: token))
     }
 
-    /// The web UI bundled with the server (a placeholder until the real UI is built).
-    public static var placeholderWebRoot: URL? {
-        Bundle.module.url(forResource: "web-placeholder", withExtension: nil)
+    /// The web UI's files: `Damson.app/Contents/Resources/web` in the app, `Resources/web` in the repo (swift run, tests).
+    /// Until Plan 2 builds the real UI this is a placeholder page.
+    public static func defaultWebRoot() -> URL {
+        if let bundled = Bundle.main.resourceURL?.appendingPathComponent("web"),
+           FileManager.default.fileExists(atPath: bundled.appendingPathComponent("index.html").path) { return bundled }
+        // Sources/DamsonServer/DamsonServer.swift -> repo root
+        let repo = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        return repo.appendingPathComponent("Resources/web")
     }
 
     public var accessGuard: AccessGuard { guardBox.current }

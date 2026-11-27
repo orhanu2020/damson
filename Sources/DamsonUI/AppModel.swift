@@ -8,6 +8,7 @@ import DamsonStore
 import DamsonTools
 import DamsonCore
 @_exported import DamsonService
+import DamsonServer
 import DamsonVoice
 
 
@@ -39,6 +40,8 @@ public final class AppModel: ObservableObject {
     /// An agent being created from a process step: it is added to that step when saved.
     var pendingStepAgent: (project: String, step: String)?
     @Published var companySheet: CompanySheet?
+    /// The local web server for the browser UI (nil until started, or if it could not start).
+    public private(set) var webServer: DamsonServer?
     /// Commands in flight whose replies are spoken.
     var speakingCommands = 0
     /// True while the Company tab is open: spoken commands naming a person or team go there instead of the chat.
@@ -126,6 +129,7 @@ public final class AppModel: ObservableObject {
         conversationKey.registerConversationShortcut()
 
         requestNotificationPermission()
+        startWebServer()
         if settings.listeningAtLaunch { voice.startListening() }
         await service.start()
     }
@@ -147,6 +151,35 @@ public final class AppModel: ObservableObject {
         c.microphoneUID = settings.microphoneUID
         DebugLog.setPath(settings.debugLogPath)
         voice.updateConfig(c)
+    }
+
+    // MARK: Web UI
+
+    /// Starts the browser UI's server on 127.0.0.1: the saved port if free, else a new one (saved).
+    private func startWebServer() {
+        let port = PortPicker.choose(saved: settings.webPort)
+        guard port > 0 else { notice = "The web server could not find a free port."; return }
+        if settings.webPort != port { var s = settings; s.webPort = port; settings = s }
+        let server = DamsonServer(service: service, port: port, token: SessionToken.loadOrCreate(), webRoot: DamsonServer.defaultWebRoot())
+        server.start { [weak self] error in
+            Task { @MainActor in
+                self?.notice = "The web server stopped: \(error.localizedDescription)"
+                self?.webServer = nil
+            }
+        }
+        webServer = server
+        DebugLog.write("Web: http://127.0.0.1:\(port)")
+    }
+
+    /// Opens the browser UI, signed in.
+    public func openInBrowser() {
+        guard let url = webServer?.url else { return }
+        NSWorkspace.shared.open(url)
+    }
+
+    /// A new session token: every open browser tab has to be opened again from here.
+    public func resetBrowserAccess() {
+        webServer?.setToken(SessionToken.reset())
     }
 
     public func useLocalModelsOnly() { service.useLocalModelsOnly() }
@@ -279,6 +312,7 @@ public final class AppModel: ObservableObject {
 
     public func shutdown() {
         voice.stopListening()
+        webServer?.stop()
         service.shutdown()
         hotKey.unregister()
         conversationKey.unregister()

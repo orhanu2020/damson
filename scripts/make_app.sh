@@ -17,6 +17,8 @@ cp "$BIN_DIR/Damson" "$APP/Contents/MacOS/Damson"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
 cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 cp Resources/MenuBarIcon.png "$APP/Contents/Resources/MenuBarIcon.png"
+# The browser UI's files (served by the local web server).
+cp -R Resources/web "$APP/Contents/Resources/web"
 codesign --force --deep --sign "${DAMSON_SIGN_ID:--}" "$APP"
 
 echo "Built $APP"

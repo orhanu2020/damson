@@ -415,3 +415,32 @@ final class CompanyAPITests: XCTestCase {
         XCTAssertEqual(service.settings.workspacePath, "/tmp/chosen-workspace")
     }
 }
+
+// MARK: Port choice (Task 10)
+
+final class PortPickerTests: XCTestCase {
+    func testPortPickerAvoidsBusyPort() throws {
+        let fd = socket(AF_INET, SOCK_STREAM, 0)
+        defer { close(fd) }
+        var addr = sockaddr_in()
+        addr.sin_family = sa_family_t(AF_INET)
+        addr.sin_addr.s_addr = inet_addr("127.0.0.1")
+        addr.sin_port = 0
+        var len = socklen_t(MemoryLayout<sockaddr_in>.size)
+        let bound = withUnsafePointer(to: &addr) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { Darwin.bind(fd, $0, len) } }
+        XCTAssertEqual(bound, 0)
+        XCTAssertEqual(listen(fd, 1), 0)
+        _ = withUnsafeMutablePointer(to: &addr) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { getsockname(fd, $0, &len) } }
+        let busy = Int(UInt16(bigEndian: addr.sin_port))
+
+        let chosen = PortPicker.choose(saved: busy)
+        XCTAssertNotEqual(chosen, busy)
+        XCTAssertTrue(PortPicker.isFree(chosen))
+        XCTAssertGreaterThan(PortPicker.choose(saved: nil), 0)
+    }
+
+    func testWebRootFindsPlaceholderInRepo() {
+        let root = DamsonServer.defaultWebRoot()
+        XCTAssertTrue(FileManager.default.fileExists(atPath: root.appendingPathComponent("index.html").path), root.path)
+    }
+}

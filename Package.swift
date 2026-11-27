@@ -33,11 +33,11 @@ let package = Package(
             .product(name: "HummingbirdWebSocket", package: "hummingbird-websocket"),
             .product(name: "HTTPTypes", package: "swift-http-types"),
             .product(name: "Logging", package: "swift-log"),
-        ], resources: [.copy("Resources/web-placeholder")]),
+        ]),
         // Voice: wake word, speech-to-text, text-to-speech, conversation controller.
         .target(name: "DamsonVoice", dependencies: ["DamsonSupport"]),
         // SwiftUI: chat, Kanban board, settings, approvals, menu bar.
-        .target(name: "DamsonUI", dependencies: ["DamsonSupport", "DamsonProviders", "DamsonStore", "DamsonTools", "DamsonCore", "DamsonService", "DamsonVoice"]),
+        .target(name: "DamsonUI", dependencies: ["DamsonSupport", "DamsonProviders", "DamsonStore", "DamsonTools", "DamsonCore", "DamsonService", "DamsonServer", "DamsonVoice"]),
         .executableTarget(name: "DamsonApp", dependencies: ["DamsonUI"]),
         .testTarget(
             name: "DamsonTests",

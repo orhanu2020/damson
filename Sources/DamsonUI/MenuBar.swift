@@ -87,6 +87,10 @@ public struct MenuBarContent: View {
         Button("Open Damson") {
             MainWindowManager.shared.show(model: model)
         }
+        Button("Open in browser (preview)") { model.openInBrowser() }
+            .disabled(model.webServer == nil)
+        Button("Reset browser access") { model.resetBrowserAccess() }
+            .disabled(model.webServer == nil)
         Button(status.mode == .off ? "Start listening" : "Stop listening") { model.toggleListening() }
         if status.mode == .speaking {
             Button("Stop talking") { model.voice.stopSpeaking() }
