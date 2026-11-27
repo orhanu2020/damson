@@ -992,10 +992,7 @@ enum NoteStyle {
     }
 }
 
-extension StepKind {
-    /// Steps that can pass or fail get two outputs.
-    var branches: Bool { [.review, .test, .task, .provision, .deploy].contains(self) }
-}
+
 
 private struct InspectorCard<Content: View>: View {
     @ViewBuilder let content: Content

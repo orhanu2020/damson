@@ -500,3 +500,59 @@ final class ReviewFixTests: XCTestCase {
         }
     }
 }
+
+// MARK: Plan 2, Task 1: project views and meta
+
+@MainActor
+final class ProjectViewTests: XCTestCase {
+    let t = ServerTests()
+    let api = ProjectAPITests()
+
+    func testStateProjectsCarryStepInfo() async throws {
+        let (server, service) = try t.makeServer()
+        _ = service.createProject(name: "V", brief: "b", pictures: [ProjectAPITests.png], links: ["https://x.test"])
+        try await api.send(server, .get, "/api/state") { res in
+            let o = try ProjectAPITests.obj(res)
+            let p = (o["projects"] as! [[String: Any]])[0]
+            XCTAssertEqual(p["running"] as? Bool, false)
+            XCTAssertEqual(p["examples"] as? [String], ["handoff/examples/example-01.png"])
+            XCTAssertEqual(p["links"] as? [String], ["https://x.test"])
+            let info = (p["stepInfo"] as! [String: [String: Any]])["requirements"]!
+            XCTAssertEqual(info["title"] as? String, "Requirements")
+            XCTAssertEqual(info["outputFile"] as? String, "handoff/01-analysis-and-requirements.md")
+            XCTAssertEqual(info["role"] as? String, "businessAnalysis")
+            XCTAssertEqual(info["canFail"] as? Bool, false)
+            XCTAssertEqual((p["stepInfo"] as! [String: [String: Any]])["review"]?["canFail"] as? Bool, true)
+            XCTAssertNotNil(p["steps"]); XCTAssertEqual(p["name"] as? String, "V")
+        }
+    }
+
+    func testMetaListsKindsModesTargets() async throws {
+        let (server, _) = try t.makeServer()
+        try await api.send(server, .get, "/api/meta") { res in
+            let o = try ProjectAPITests.obj(res)
+            let kinds = (o["stepKinds"] as! [[String: Any]]).map { $0["kind"] as! String }
+            XCTAssertTrue(kinds.contains("task") && kinds.contains("approval"))
+            XCTAssertEqual((o["modes"] as! [[String: Any]]).map { $0["id"] as! String }, ["auto", "manual", "acceptEdits", "plan", "bypass"])
+            let docker = (o["deployTargets"] as! [[String: Any]]).first { $0["id"] as? String == "localDocker" }!
+            XCTAssertFalse((docker["options"] as! [[String: Any]]).isEmpty)
+            XCTAssertTrue((o["claudeModels"] as! [String]).contains("claude-sonnet-5-5"))
+            XCTAssertFalse((o["tools"] as! [[String: Any]]).isEmpty)
+        }
+    }
+
+    func testEventProjectUpdatedIsEnriched() async throws {
+        let (server, service) = try t.makeServer()
+        try await server.application(port: 0).test(.live) { client in
+            let socket = t.browserSocket(port: client.port!)
+            _ = try await socket.receive()
+            await MainActor.run { _ = service.createProject(name: "E", brief: "b") }
+            let m = try await socket.receive()
+            guard case .string(let text) = m, let o = try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any],
+                  let payload = o["payload"] as? [String: Any] else { return XCTFail() }
+            XCTAssertEqual(o["type"] as? String, "project.updated")
+            XCTAssertNotNil(payload["stepInfo"])
+            socket.cancel(with: .goingAway, reason: nil)
+        }
+    }
+}

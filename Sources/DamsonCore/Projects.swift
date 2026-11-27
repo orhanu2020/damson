@@ -57,7 +57,7 @@ public enum TeamRole: String, Codable, CaseIterable, Sendable, Identifiable {
     }
 }
 
-public enum StepKind: String, Codable, Sendable {
+public enum StepKind: String, Codable, CaseIterable, Sendable {
     case requirements, design, build, review, approval, provision, deploy, test
     /// A step the user defines: any team or agent, any instruction.
     case task
@@ -115,6 +115,9 @@ public enum StepKind: String, Codable, Sendable {
         case .task: return "gearshape.fill"
         }
     }
+
+    /// Steps that can pass or fail get two outputs on the process canvas.
+    public var branches: Bool { [.review, .test, .task, .provision, .deploy].contains(self) }
 
     /// Steps whose report may say FAILED. If it does, the flow stops. (A failing test report does not stop it:
     /// the user decides at the next approval.)

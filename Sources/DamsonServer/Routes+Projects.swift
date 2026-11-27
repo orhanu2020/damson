@@ -64,7 +64,7 @@ struct ProcessOpBody: Decodable {
 }
 
 struct ProcessResult: Encodable {
-    var project: Project
+    var project: ProjectView
     var createdID: String?
     var ok: Bool
 }
@@ -91,7 +91,7 @@ extension DamsonServer {
             }
             return p
         }
-        @Sendable func current(_ id: String) async -> Project? { await MainActor.run { service.projects.first { $0.id == id } } }
+        @Sendable func current(_ id: String) async -> ProjectView? { await MainActor.run { service.view(id: id) } }
         @Sendable func running(_ id: String) async -> Bool { await MainActor.run { service.isRunning(id) } }
 
         api.post { request, context in
@@ -102,7 +102,7 @@ extension DamsonServer {
             let pictures = (body.pictures ?? []).compactMap(ImageShrinker.png(from:))
             let links = (body.links ?? []).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
             let p = await MainActor.run { service.createProject(name: name, brief: brief, pictures: pictures, links: links) }
-            return try JSON.response(p, status: .created)
+            return try JSON.response(await MainActor.run { service.view(p) }, status: .created)
         }
 
         api.patch(":id") { request, context in
@@ -174,7 +174,7 @@ extension DamsonServer {
             if !Self.layoutOps.contains(body.op), await running(p.id) { return JSON.error(Self.runningMessage, status: .conflict) }
             let outcome: (created: String?, ok: Bool)? = await MainActor.run { Self.apply(body, to: p.id, service: service) }
             guard let outcome else { return JSON.error("Unknown or incomplete process edit '\(body.op)'.", status: .badRequest) }
-            return try JSON.response(ProcessResult(project: await current(p.id) ?? p, createdID: outcome.created, ok: outcome.ok))
+            return try JSON.response(ProcessResult(project: await MainActor.run { service.view(id: p.id) ?? service.view(p) }, createdID: outcome.created, ok: outcome.ok))
         }
 
         api.post(":id/examples") { request, context in

@@ -6,6 +6,8 @@ import DamsonService
 extension DamsonServer {
     func addStateRoutes(to router: Router<DamsonContext>) {
         let service = self.service
+        router.get("/api/meta") { _, _ in try JSON.response(await MainActor.run { service.metaDTO() }) }
+
         router.get("/api/state") { _, _ in
             let state = await MainActor.run { service.stateDTO() }
             return try JSON.response(state)
@@ -26,7 +28,15 @@ extension DamsonServer {
                 group.addTask {
                     let encoder = JSON.encoder()
                     for await event in stream {
-                        guard let data = try? encoder.encode(event), let text = String(data: data, encoding: .utf8) else { continue }
+                        let data: Data?
+                        if case .projectUpdated(let p) = event {
+                            // Projects go out as views (titles, files, crew, running) like everywhere else in the API.
+                            let view = await MainActor.run { service.view(p) }
+                            data = try? encoder.encode(ProjectEvent(payload: view))
+                        } else {
+                            data = try? encoder.encode(event)
+                        }
+                        guard let data, let text = String(data: data, encoding: .utf8) else { continue }
                         try await outbound.write(.text(text))
                     }
                 }
@@ -63,4 +73,9 @@ extension DamsonServer {
         router.get("/", use: serve)
         router.get("**", use: serve)
     }
+}
+
+struct ProjectEvent: Encodable {
+    var type = "project.updated"
+    var payload: ProjectView
 }
