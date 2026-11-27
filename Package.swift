@@ -7,6 +7,10 @@ let package = Package(
     products: [
         .executable(name: "Damson", targets: ["DamsonApp"])
     ],
+    dependencies: [
+        .package(url: "https://github.com/hummingbird-project/hummingbird.git", from: "2.20.0"),
+        .package(url: "https://github.com/hummingbird-project/hummingbird-websocket.git", from: "2.8.0"),
+    ],
     targets: [
         // Tiny shared utilities (locking, app paths). No dependencies.
         .target(name: "DamsonSupport"),
@@ -20,6 +24,12 @@ let package = Package(
         .target(name: "DamsonCore", dependencies: ["DamsonSupport", "DamsonProviders", "DamsonStore", "DamsonTools"]),
         // Headless app model: projects, company, chat, approvals, settings. No UI. Used by the SwiftUI app and the web server.
         .target(name: "DamsonService", dependencies: ["DamsonSupport", "DamsonProviders", "DamsonStore", "DamsonTools", "DamsonCore"]),
+        // Local web server: the browser UI's API (REST + WebSocket) on 127.0.0.1, with session, Host and Origin checks.
+        .target(name: "DamsonServer", dependencies: [
+            "DamsonSupport", "DamsonTools", "DamsonCore", "DamsonService",
+            .product(name: "Hummingbird", package: "hummingbird"),
+            .product(name: "HummingbirdWebSocket", package: "hummingbird-websocket"),
+        ]),
         // Voice: wake word, speech-to-text, text-to-speech, conversation controller.
         .target(name: "DamsonVoice", dependencies: ["DamsonSupport"]),
         // SwiftUI: chat, Kanban board, settings, approvals, menu bar.
@@ -27,7 +37,9 @@ let package = Package(
         .executableTarget(name: "DamsonApp", dependencies: ["DamsonUI"]),
         .testTarget(
             name: "DamsonTests",
-            dependencies: ["DamsonSupport", "DamsonProviders", "DamsonStore", "DamsonTools", "DamsonCore", "DamsonService", "DamsonVoice"]
+            dependencies: ["DamsonSupport", "DamsonProviders", "DamsonStore", "DamsonTools", "DamsonCore", "DamsonService", "DamsonServer", "DamsonVoice",
+                           .product(name: "HummingbirdTesting", package: "hummingbird"),
+                           .product(name: "HummingbirdWSClient", package: "hummingbird-websocket")]
         ),
     ]
 )
