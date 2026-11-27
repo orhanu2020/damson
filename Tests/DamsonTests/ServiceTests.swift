@@ -2,6 +2,7 @@ import XCTest
 @testable import DamsonCore
 @testable import DamsonService
 @testable import DamsonStore
+@testable import DamsonTools
 
 /// A service over temporary files, with the workspace in a temp folder.
 @MainActor
@@ -78,5 +79,47 @@ final class ServiceTests: XCTestCase {
         service.removeExample(p.id, file: "handoff/00-brief.md")
         service.removeExample(p.id, file: "handoff/examples/../00-brief.md")
         XCTAssertTrue(FileManager.default.fileExists(atPath: p.folderURL.appendingPathComponent("handoff/00-brief.md").path))
+    }
+
+    // MARK: Commands (Task 4)
+
+    static let turkish = Company(name: "Test Co", teams: [
+        Team(id: "software", name: "Software", members: [
+            Person(id: "ayse", name: "Ayşe Kaya", role: "Team Lead"),
+            Person(id: "mehmet", name: "Mehmet Demir", role: "Backend Developer"),
+        ]),
+    ])
+
+    @MainActor
+    func testSelectCommandReturnsSelectionWithoutSending() async throws {
+        let (service, _) = try makeService(teamAgent: StubTeamAgent(delayNanoseconds: 0))
+        service.company = Self.turkish
+        let result = await service.runCommand("Select Ayşe", images: [], selection: [])
+        XCTAssertEqual(result, CommandResult(handled: true, selection: ["ayse"]))
+        XCTAssertNil(service.personChats["ayse"])
+    }
+
+    @MainActor
+    func testUnaddressedCommandWithNoSelectionIsNotHandled() async throws {
+        let (service, _) = try makeService(teamAgent: StubTeamAgent(delayNanoseconds: 0))
+        service.company = Self.turkish
+        let result = await service.runCommand("hello", images: [], selection: [])
+        XCTAssertFalse(result.handled)
+    }
+
+    @MainActor
+    func testApprovalByWordsWinsOverChat() async throws {
+        let (service, _) = try makeService(teamAgent: StubTeamAgent(delayNanoseconds: 0))
+        service.company = Self.turkish
+        let center = service.engine.approvals
+        let waiting = Task.detached {
+            await center.requestApproval(ApprovalRequest(id: "a1", taskID: "t", subtaskID: "s", tool: "shell", summary: "rm x", createdAt: Date()))
+        }
+        while center.pendingRequests().isEmpty { await Task.yield() }
+        let result = await service.runCommand("approve", images: [], selection: ["ayse"])
+        XCTAssertTrue(result.handled)
+        XCTAssertNil(service.personChats["ayse"])
+        let decision = await waiting.value
+        XCTAssertNotEqual(decision, .deny)
     }
 }

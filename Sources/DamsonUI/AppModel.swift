@@ -26,10 +26,7 @@ public final class AppModel: ObservableObject {
         set { service.company = newValue }
     }
     public var skills: [SkillInfo] { service.skills }
-    public var personStatus: [String: PersonStatus] {
-        get { service.personStatus }
-        set { service.personStatus = newValue }
-    }
+    public var personStatus: [String: PersonStatus] { service.personStatus }
     var projects: [Project] { service.projects }
     var projectLog: [String: [String]] { service.projectLog }
     @Published public var selectedPeople: Set<String> = []
@@ -42,11 +39,10 @@ public final class AppModel: ObservableObject {
     /// An agent being created from a process step: it is added to that step when saved.
     var pendingStepAgent: (project: String, step: String)?
     @Published var companySheet: CompanySheet?
-    @Published public var personChats: [String: [ChatMessage]] = [:]
-    @Published public var personResponding: Set<String> = []
+    /// Commands in flight whose replies are spoken.
+    var speakingCommands = 0
     /// True while the Company tab is open: spoken commands naming a person or team go there instead of the chat.
     public var companyViewActive = false
-    var teamAgent: TeamAgent { service.teamAgent }
     @Published public var approvals: [ApprovalRequest] = []
     @Published public var settings: DamsonSettings {
         didSet { settingsChanged() }
@@ -87,6 +83,10 @@ public final class AppModel: ObservableObject {
         self.voice = VoiceController(status: status)
         self.notice = startupNotice
         self.service = DamsonService(engine: engine, settings: loaded)
+        let voice = self.voice
+        service.onReplySentence = { [weak self] sentence in
+            Task { @MainActor in if (self?.speakingCommands ?? 0) > 0 { voice.speak(sentence) } }
+        }
         service.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &cancellables)
 
         Task { await self.start() }

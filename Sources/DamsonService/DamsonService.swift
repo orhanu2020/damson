@@ -14,7 +14,7 @@ public final class DamsonService: ObservableObject {
     public let events = EventHub()
     let projectsFile: URL
     let companyFile: URL
-    public let teamAgent: TeamAgent
+    let teamAgent: TeamAgent
 
     @Published public var company: Company {
         didSet {
@@ -25,7 +25,7 @@ public final class DamsonService: ObservableObject {
     }
     /// The user's Claude skills (~/.claude/skills) and installed plugins' skills, read-only.
     @Published public internal(set) var skills: [SkillInfo] = []
-    @Published public var personStatus: [String: PersonStatus] = [:] {
+    @Published public internal(set) var personStatus: [String: PersonStatus] = [:] {
         didSet {
             for id in Set(oldValue.keys).union(personStatus.keys) where oldValue[id] != personStatus[id] {
                 events.publish(.personStatus(personID: id, status: personStatus[id]))
@@ -40,6 +40,11 @@ public final class DamsonService: ObservableObject {
         }
     }
     @Published public internal(set) var projectLog: [String: [String]] = [:]
+    /// Direct chats with people, by person id.
+    @Published public internal(set) var personChats: [String: [ChatMessage]] = [:]
+    @Published public internal(set) var personResponding: Set<String> = []
+    /// Called with each sentence an agent replies (the SwiftUI app speaks them while it still has voice).
+    public var onReplySentence: (@Sendable (String) -> Void)?
     /// Settings the service works with. Front ends change them through the owner (see `updateSettings`).
     @Published public var settings: DamsonSettings
 
