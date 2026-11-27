@@ -33,6 +33,9 @@ extension DamsonServer {
                             // Projects go out as views (titles, files, crew, running) like everywhere else in the API.
                             let view = await MainActor.run { service.view(p) }
                             data = try? encoder.encode(ProjectEvent(payload: view))
+                        } else if case .companyUpdated = event {
+                            let view = await MainActor.run { service.companyView() }
+                            data = try? encoder.encode(CompanyEvent(payload: view))
                         } else {
                             data = try? encoder.encode(event)
                         }
@@ -78,4 +81,9 @@ extension DamsonServer {
 struct ProjectEvent: Encodable {
     var type = "project.updated"
     var payload: ProjectView
+}
+
+struct CompanyEvent: Encodable {
+    var type = "company.updated"
+    var payload: CompanyView
 }

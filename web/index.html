@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <title>Damson</title>
+    <script>
+      // Sign-in link: keep the token for this origin (localStorage is per port, unlike cookies),
+      // then drop it from the address bar and history before anything else loads.
+      try {
+        const t = new URLSearchParams(location.search).get('t')
+        if (t) { localStorage.setItem('damson.token', t); history.replaceState(null, '', '/') }
+      } catch (e) {}
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

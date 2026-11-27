@@ -54,13 +54,13 @@ extension DamsonServer {
             let body = try await request.decode(as: TeamBody.self, context: context)
             let name = body.name.trimmingCharacters(in: .whitespaces)
             guard !name.isEmpty else { return JSON.error("A team needs a name.", status: .badRequest) }
-            let company = await MainActor.run { service.addTeam(name: name); return service.company }
+            let company = await MainActor.run { service.addTeam(name: name); return service.companyView() }
             return try JSON.response(company)
         }
 
         router.post("/api/people") { request, context in
             let body = try await request.decode(as: PersonBody.self, context: context)
-            let company = await MainActor.run { service.addPerson(body.person, to: body.teamID); return service.company }
+            let company = await MainActor.run { service.addPerson(body.person, to: body.teamID); return service.companyView() }
             return try JSON.response(company)
         }
 
@@ -68,7 +68,7 @@ extension DamsonServer {
             var body = try await request.decode(as: PersonBody.self, context: context)
             body.person.id = try context.parameters.require("id")
             let person = body.person, team = body.teamID
-            let company = await MainActor.run { service.updatePerson(person, team: team); return service.company }
+            let company = await MainActor.run { service.updatePerson(person, team: team); return service.companyView() }
             return try JSON.response(company)
         }
 
@@ -79,7 +79,7 @@ extension DamsonServer {
         }
 
         router.post("/api/company/standard-agents") { _, _ in
-            let company = await MainActor.run { service.setupDeliveryTeams(); return service.company }
+            let company = await MainActor.run { service.setupDeliveryTeams(); return service.companyView() }
             return try JSON.response(company)
         }
 

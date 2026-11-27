@@ -1,0 +1,81 @@
+import { useState } from 'react'
+import { api } from '../../api'
+import { act, useStore } from '../../store'
+import { navigate } from '../../router'
+import { Icon } from '../../components/Icon'
+import { Confirm, Modal } from '../../components/ui'
+import { ModeMenu } from './ModeMenu'
+import { Overview } from './Overview'
+import { Progress } from './Progress'
+import { Documents } from './Documents'
+import { ProcessEditor } from './process/ProcessEditor'
+import type { Project } from '../../types'
+
+const TABS = [['overview', 'Overview'], ['process', 'Process'], ['progress', 'Progress'], ['documents', 'Documents']] as const
+
+export function ProjectPage({ id, tab }: { id: string; tab: string }) {
+  const project = useStore(s => s.state!.projects.find(p => p.id === id))
+  if (!project) return <div className="page"><div className="card empty">This project no longer exists.</div></div>
+  return <ProjectView project={project} tab={tab} />
+}
+
+function ProjectView({ project: p, tab }: { project: Project; tab: string }) {
+  const meta = useStore(s => s.meta)
+  const [renaming, setRenaming] = useState(false)
+  const [deleting, setDeleting] = useState(false)
+  const needsAction = p.steps.some(s => s.status === 'waiting')
+  const missing = p.missingRoles.map(r => meta?.roles.find(x => x.id === r)?.title ?? r)
+  const go = (t: string) => navigate(`/projects/${p.id}/${t}`)
+  const start = async (body: object) => { if (await act(() => api.post(`/api/projects/${p.id}/start`, body))) go('progress') }
+
+  return (
+    <div className="page" style={tab === 'process' ? { height: '100%', paddingBottom: 12 } : undefined}>
+      <div className="col" style={{ gap: 4 }}>
+        <div className="row">
+          <h1>{p.name}</h1>
+          <button className="btn icon ghost" title="Rename the project" onClick={() => setRenaming(true)}><Icon name="pencil" /></button>
+          <span className="spacer" />
+          {p.running
+            ? <button className="btn" onClick={() => act(() => api.post(`/api/projects/${p.id}/stop`))}><Icon name="stop" /> Stop</button>
+            : p.finished
+              ? <button className="btn" onClick={() => start({ all: true })}><Icon name="refresh" /> Run again</button>
+              : !needsAction && <button className="btn primary" disabled={missing.length > 0 || p.steps.length === 0} onClick={() => start({})}>
+                  <Icon name="play" /> {p.steps.some(s => s.status === 'failed' || s.status === 'done') ? 'Continue' : 'Start'}</button>}
+          <ModeMenu project={p} />
+          <button className="btn icon" title="Show the project folder in Finder" onClick={() => act(() => api.post('/api/mac/reveal', { projectID: p.id }))}><Icon name="folder" /></button>
+          <button className="btn icon danger" title="Delete from the list" disabled={p.running} onClick={() => setDeleting(true)}><Icon name="trash" /></button>
+        </div>
+        <div className="tiny muted mono">{p.folder}</div>
+      </div>
+      {missing.length > 0 && (
+        <div className="banner">
+          <Icon name="agents" />
+          <div className="grow">No agent can do these steps yet: {missing.join(', ')}. Choose agents in the Process tab or add agents with that capability.</div>
+          <button className="btn" onClick={() => act(() => api.post('/api/company/standard-agents'))}>Add standard agents</button>
+        </div>
+      )}
+      <div><div className="tabs">{TABS.map(([k, label]) => (
+        <button key={k} className={`tab${tab === k ? ' active' : ''}`} onClick={() => go(k)}>{label}</button>))}</div></div>
+      {tab === 'process' ? <ProcessEditor project={p} />
+        : tab === 'progress' ? <Progress project={p} />
+        : tab === 'documents' ? <Documents project={p} />
+        : <Overview project={p} />}
+      {renaming && <RenameDialog project={p} onClose={() => setRenaming(false)} />}
+      {deleting && <Confirm title={`Delete project ${p.name}?`} message="It is removed from the list. The files stay on disk." action="Delete from list" danger
+        onClose={() => setDeleting(false)} onConfirm={async () => { if (await act(() => api.del(`/api/projects/${p.id}`)) !== undefined) navigate('/projects') }} />}
+    </div>
+  )
+}
+
+function RenameDialog({ project, onClose }: { project: Project; onClose: () => void }) {
+  const [name, setName] = useState(project.name)
+  const save = async () => { if (await act(() => api.patch(`/api/projects/${project.id}`, { name }))) onClose() }
+  return (
+    <Modal title="Rename project" onClose={onClose} footer={<>
+      <button className="btn" onClick={onClose}>Cancel</button>
+      <button className="btn primary" disabled={!name.trim()} onClick={save}>Rename</button></>}>
+      <input className="input" value={name} onChange={e => setName(e.target.value)} autoFocus onFocus={e => e.target.select()} onKeyDown={e => { if (e.key === 'Enter' && name.trim()) save() }} />
+      <div className="muted small">Only the name changes. The project folder keeps its name on disk.</div>
+    </Modal>
+  )
+}

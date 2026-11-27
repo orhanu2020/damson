@@ -17,8 +17,19 @@ cp "$BIN_DIR/Damson" "$APP/Contents/MacOS/Damson"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
 cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 cp Resources/MenuBarIcon.png "$APP/Contents/Resources/MenuBarIcon.png"
-# The browser UI's files (served by the local web server).
-cp -R Resources/web "$APP/Contents/Resources/web"
+# The browser UI (served by the local web server): build web/ when its sources are newer than the last build.
+if command -v npm >/dev/null 2>&1 && [ -d web ]; then
+  if [ ! -d web/node_modules ]; then (cd web && npm ci --no-audit --no-fund); fi
+  if [ ! -f web/dist/index.html ] || [ -n "$(find web/src web/index.html web/package.json -newer web/dist/index.html 2>/dev/null | head -1)" ]; then
+    (cd web && npm run build)
+  fi
+fi
+if [ -f web/dist/index.html ]; then
+  cp -R web/dist "$APP/Contents/Resources/web"
+else
+  echo "warning: web UI not built (npm missing?); using the placeholder page" >&2
+  cp -R Resources/web "$APP/Contents/Resources/web"
+fi
 codesign --force --deep --sign "${DAMSON_SIGN_ID:--}" "$APP"
 
 echo "Built $APP"

@@ -18,7 +18,7 @@ public struct StateDTO: Encodable, Sendable {
     public var projects: [ProjectView]
     public var projectLogs: [String: [String]]
     public var running: [String]
-    public var company: Company
+    public var company: CompanyView
     public var personStatus: [String: PersonStatus]
     public var personChats: [String: [ChatMessage]]
     public var personResponding: [String]
@@ -60,7 +60,7 @@ extension DamsonService {
         StateDTO(projects: projects.map(view),
                  projectLogs: projectLog.mapValues { Array($0.suffix(200)) },
                  running: projects.filter { isRunning($0.id) }.map { $0.id },
-                 company: company, personStatus: personStatus, personChats: personChats,
+                 company: companyView(), personStatus: personStatus, personChats: personChats,
                  personResponding: Array(personResponding), approvals: approvals, settings: settings,
                  skills: skills.map { SkillDTO(id: $0.id, name: $0.name, description: $0.description, plugin: $0.plugin) },
                  notice: notice, mcpLog: mcpLog, ollamaModels: ollamaModels)
@@ -79,6 +79,8 @@ public struct StepInfo: Encodable, Sendable {
     public var crew: [String]
     /// Why a waiting gate should not simply be approved.
     public var gateWarning: String?
+    /// For a gate: the report the user should read before deciding.
+    public var report: String?
 }
 
 /// A project as the browser sees it: every `Project` field, plus what the app works out from it.
@@ -90,8 +92,12 @@ public struct ProjectView: Encodable, Sendable {
     public var links: [String]
     public var missingRoles: [String]
     public var stepInfo: [String: StepInfo]
+    /// Step ids in the order the process runs them (for lists).
+    public var order: [String]
+    /// A one-line description of each environment's target, by name.
+    public var environmentSummaries: [String: String]
 
-    enum Extra: String, CodingKey { case running, finished, examples, links, missingRoles, stepInfo }
+    enum Extra: String, CodingKey { case running, finished, examples, links, missingRoles, stepInfo, order, environmentSummaries }
 
     public func encode(to encoder: Encoder) throws {
         try project.encode(to: encoder)
@@ -102,6 +108,8 @@ public struct ProjectView: Encodable, Sendable {
         try c.encode(links, forKey: .links)
         try c.encode(missingRoles, forKey: .missingRoles)
         try c.encode(stepInfo, forKey: .stepInfo)
+        try c.encode(order, forKey: .order)
+        try c.encode(environmentSummaries, forKey: .environmentSummaries)
     }
 }
 
@@ -111,15 +119,26 @@ extension DamsonService {
         for (i, s) in p.steps.enumerated() {
             info[s.id] = StepInfo(title: s.title, outputFile: s.outputFile, role: s.role?.rawValue, roleTitle: s.role?.title,
                                   canFail: s.kind.branches, crew: stepCrew(p, s).map { $0.id },
-                                  gateWarning: s.kind == .approval ? gateWarning(p, index: i) : nil)
+                                  gateWarning: s.kind == .approval ? gateWarning(p, index: i) : nil,
+                                  report: s.kind == .approval ? p.reportBefore(i) : nil)
         }
         return ProjectView(project: p, running: isRunning(p.id), finished: p.isFinished,
-                           examples: ProjectFlow.exampleFiles(in: p).filter { $0 != ProjectFlow.linksFile },
+                           examples: ProjectFlow.exampleFiles(in: p).filter { Self.isPicture($0, in: p) },
                            links: ProjectFlow.exampleLinks(in: p),
-                           missingRoles: missingTeams(for: p).map { $0.rawValue }, stepInfo: info)
+                           missingRoles: missingTeams(for: p).map { $0.rawValue }, stepInfo: info,
+                           order: p.orderedSteps.map { $0.id },
+                           environmentSummaries: Dictionary(p.environments.map { ($0.name, $0.summary) }, uniquingKeysWith: { a, _ in a }))
     }
 
     func view(id: String) -> ProjectView? { projects.first { $0.id == id }.map(view) }
+
+    /// Example pictures only: agents may leave other files or folders in handoff/examples.
+    static func isPicture(_ path: String, in p: Project) -> Bool {
+        let ext = (path as NSString).pathExtension.lowercased()
+        guard ["png", "jpg", "jpeg", "gif", "webp", "heic", "bmp", "tiff"].contains(ext) else { return false }
+        var dir: ObjCBool = false
+        return FileManager.default.fileExists(atPath: p.folderURL.appendingPathComponent(path).path, isDirectory: &dir) && !dir.boolValue
+    }
 }
 
 // MARK: Meta: the fixed lists the browser needs
@@ -156,5 +175,30 @@ extension DamsonService {
             tools: engine.tools.specs.map { .init(name: $0.name, description: $0.description) },
             claudeModels: ClaudeCodeProvider.knownModels,
             agentRoles: AgentRole.allCases.map { .init(id: $0.rawValue, title: $0.displayName) })
+    }
+}
+
+/// The company as the browser sees it: teams and people, plus each person's capability group (as on the Agents page).
+public struct CompanyView: Encodable, Sendable {
+    public var company: Company
+    public var capabilities: [String: String]
+    /// The team new agents join (the first with room).
+    public var homeTeamID: String?
+
+    enum Extra: String, CodingKey { case capabilities, homeTeamID }
+
+    public func encode(to encoder: Encoder) throws {
+        try company.encode(to: encoder)
+        var c = encoder.container(keyedBy: Extra.self)
+        try c.encode(capabilities, forKey: .capabilities)
+        try c.encodeIfPresent(homeTeamID, forKey: .homeTeamID)
+    }
+}
+
+extension DamsonService {
+    func companyView() -> CompanyView {
+        CompanyView(company: company,
+                    capabilities: Dictionary(company.allPeople.map { ($0.id, ProjectFlow.capability(of: $0, in: company)) }, uniquingKeysWith: { a, _ in a }),
+                    homeTeamID: company.teams.first(where: { $0.members.count < Company.maxMembers })?.id)
     }
 }

@@ -459,7 +459,7 @@ final class PortPickerTests: XCTestCase {
         XCTAssertGreaterThan(PortPicker.choose(saved: nil), 0)
     }
 
-    func testWebRootFindsPlaceholderInRepo() {
+    func testWebRootFindsWebUIInRepo() {
         let root = DamsonServer.defaultWebRoot()
         XCTAssertTrue(FileManager.default.fileExists(atPath: root.appendingPathComponent("index.html").path), root.path)
     }
@@ -510,7 +510,8 @@ final class ProjectViewTests: XCTestCase {
 
     func testStateProjectsCarryStepInfo() async throws {
         let (server, service) = try t.makeServer()
-        _ = service.createProject(name: "V", brief: "b", pictures: [ProjectAPITests.png], links: ["https://x.test"])
+        let made = service.createProject(name: "V", brief: "b", pictures: [ProjectAPITests.png], links: ["https://x.test"])
+        try FileManager.default.createDirectory(at: made.folderURL.appendingPathComponent("handoff/examples/some-folder"), withIntermediateDirectories: true)
         try await api.send(server, .get, "/api/state") { res in
             let o = try ProjectAPITests.obj(res)
             let p = (o["projects"] as! [[String: Any]])[0]
@@ -524,6 +525,11 @@ final class ProjectViewTests: XCTestCase {
             XCTAssertEqual(info["canFail"] as? Bool, false)
             XCTAssertEqual((p["stepInfo"] as! [String: [String: Any]])["review"]?["canFail"] as? Bool, true)
             XCTAssertNotNil(p["steps"]); XCTAssertEqual(p["name"] as? String, "V")
+            XCTAssertEqual((p["order"] as? [String])?.first, "requirements")
+            XCTAssertNotNil((p["environmentSummaries"] as? [String: String])?["qa"])
+            let company = o["company"] as! [String: Any]
+            XCTAssertNotNil(company["teams"])
+            XCTAssertNotNil(company["capabilities"] as? [String: String])
         }
     }
 

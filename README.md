@@ -46,6 +46,14 @@ Push to talk: hold **Control + Option + Space** anywhere, speak, release.
 
 Approvals are decided only by you, by your clicks or your exact spoken words. A model can never approve an action.
 
+## Damson in the browser
+
+Damson.app also serves a web version of the whole app on this Mac only (`127.0.0.1`). Click the Damson icon in the menu bar and choose **Open in browser**: the link signs the tab in, and the page keeps its key for that address only. Agents still run on this Mac with your own Claude Code.
+
+- **Reset browser access** in the menu signs out every tab and closes their live connections.
+- Files agents write are shown as plain text, never run as web pages.
+- Developing the web UI: `cd web && npm install && DAMSON_PORT=<port> npm run dev` (Vite proxies `/api` to the running app); `npm test` runs its unit tests. `./scripts/make_app.sh` builds it into the app.
+
 ## Safety model
 
 - **Observe** actions (read files, list folders, read-only shell commands, fetch public web pages, read the sandbox browser) run immediately.

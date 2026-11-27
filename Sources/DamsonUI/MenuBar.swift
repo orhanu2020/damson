@@ -87,7 +87,7 @@ public struct MenuBarContent: View {
         Button("Open Damson") {
             MainWindowManager.shared.show(model: model)
         }
-        Button("Open in browser (preview)") { model.openInBrowser() }
+        Button("Open in browser") { model.openInBrowser() }
             .disabled(model.webServer == nil)
         Button("Reset browser access") { model.resetBrowserAccess() }
             .disabled(model.webServer == nil)

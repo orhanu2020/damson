@@ -47,8 +47,10 @@ public final class DamsonServer: @unchecked Sendable {
     public static func defaultWebRoot() -> URL {
         if let bundled = Bundle.main.resourceURL?.appendingPathComponent("web"),
            FileManager.default.fileExists(atPath: bundled.appendingPathComponent("index.html").path) { return bundled }
-        // Sources/DamsonServer/DamsonServer.swift -> repo root
+        // Sources/DamsonServer/DamsonServer.swift -> repo root: the built web UI if there is one, else the placeholder.
         let repo = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let built = repo.appendingPathComponent("web/dist")
+        if FileManager.default.fileExists(atPath: built.appendingPathComponent("index.html").path) { return built }
         return repo.appendingPathComponent("Resources/web")
     }
 
