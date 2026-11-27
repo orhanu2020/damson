@@ -18,14 +18,16 @@ let package = Package(
         .target(name: "DamsonTools", dependencies: ["DamsonSupport", "DamsonProviders"]),
         // Orchestrator: classifier, planner, scheduler, helper agents, reporter, event bus, engine.
         .target(name: "DamsonCore", dependencies: ["DamsonSupport", "DamsonProviders", "DamsonStore", "DamsonTools"]),
+        // Headless app model: projects, company, chat, approvals, settings. No UI. Used by the SwiftUI app and the web server.
+        .target(name: "DamsonService", dependencies: ["DamsonSupport", "DamsonProviders", "DamsonStore", "DamsonTools", "DamsonCore"]),
         // Voice: wake word, speech-to-text, text-to-speech, conversation controller.
         .target(name: "DamsonVoice", dependencies: ["DamsonSupport"]),
         // SwiftUI: chat, Kanban board, settings, approvals, menu bar.
-        .target(name: "DamsonUI", dependencies: ["DamsonSupport", "DamsonProviders", "DamsonStore", "DamsonTools", "DamsonCore", "DamsonVoice"]),
+        .target(name: "DamsonUI", dependencies: ["DamsonSupport", "DamsonProviders", "DamsonStore", "DamsonTools", "DamsonCore", "DamsonService", "DamsonVoice"]),
         .executableTarget(name: "DamsonApp", dependencies: ["DamsonUI"]),
         .testTarget(
             name: "DamsonTests",
-            dependencies: ["DamsonSupport", "DamsonProviders", "DamsonStore", "DamsonTools", "DamsonCore", "DamsonVoice"]
+            dependencies: ["DamsonSupport", "DamsonProviders", "DamsonStore", "DamsonTools", "DamsonCore", "DamsonService", "DamsonVoice"]
         ),
     ]
 )

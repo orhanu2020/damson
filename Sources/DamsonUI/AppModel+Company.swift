@@ -3,10 +3,6 @@ import DamsonSupport
 import DamsonCore
 
 /// What a person in the company view is doing right now.
-public enum PersonStatus: Equatable {
-    case working
-    case replied(String)
-}
 
 extension AppModel {
     func toggleSelection(_ personID: String) {
@@ -91,7 +87,7 @@ extension AppModel {
         personChats[id, default: []].append(sent)
         personResponding.insert(id)
         personStatus[id] = .working
-        let currentReply = Locked<UUID?>(nil)   // the assistant bubble currently being filled
+        let currentReply = Locked<String?>(nil)   // the assistant bubble currently being filled
         let voice = self.voice
 
         _ = await engine.chat(with: person, company: company, text: text, images: images, onSentence: { [weak self] sentence in

@@ -7,20 +7,9 @@ import DamsonProviders
 import DamsonStore
 import DamsonTools
 import DamsonCore
+@_exported import DamsonService
 import DamsonVoice
 
-public struct ChatMessage: Identifiable, Equatable {
-    public enum Kind { case user, assistant, system, tool }
-    public let id = UUID()
-    public var kind: Kind
-    public var text: String
-    public var date = Date()
-    public var viaVoice = false
-    /// Pictures attached to the message (PNG data).
-    public var images: [Data] = []
-    /// True while the user is still speaking and the text is a live, unfinished transcript.
-    public var isLive = false
-}
 
 /// The app's single source of truth for the UI. Owns the engine and the voice controller,
 /// so everything keeps running when the window is closed.
