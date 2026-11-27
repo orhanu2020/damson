@@ -62,6 +62,7 @@ import HummingbirdWSClient
 import HTTPTypes
 @testable import DamsonService
 @testable import DamsonCore
+@testable import DamsonTools
 import DamsonSupport
 
 /// Server tests: a service over temp files, a web root with a placeholder page.
@@ -317,5 +318,100 @@ final class ProjectAPITests: XCTestCase {
         let size = try XCTUnwrap(ImageShrinker.pixelSize(of: out))
         XCTAssertEqual(size.width, 1568); XCTAssertEqual(size.height, 523)
         XCTAssertNil(ImageShrinker.png(from: Data("not an image".utf8)))
+    }
+}
+
+// MARK: Company, approvals, settings, Mac actions (Task 9)
+
+final class RecordingMac: MacActing, @unchecked Sendable {
+    let calls = Locked<[String]>([])
+    func reveal(_ url: URL) async { calls.withLock { $0.append("reveal \(url.lastPathComponent)") } }
+    func open(_ url: URL) async { calls.withLock { $0.append("open \(url.lastPathComponent)") } }
+    func chooseFolder() async -> URL? { calls.withLock { $0.append("choose") }; return URL(fileURLWithPath: "/tmp/chosen-workspace") }
+}
+
+@MainActor
+final class CompanyAPITests: XCTestCase {
+    let t = ServerTests()
+    let api = ProjectAPITests()
+
+    func makeServer(mac: RecordingMac = RecordingMac()) throws -> (DamsonServer, DamsonService) {
+        let (server, service) = try t.makeServer()
+        server.macActions = mac
+        service.company = ServiceTests.turkish
+        return (server, service)
+    }
+
+    func testCommandSelectReturnsSelection() async throws {
+        let (server, _) = try makeServer()
+        try await api.send(server, .post, "/api/command", json: ["text": "Select Ayşe", "selection": []]) { res in
+            XCTAssertEqual(res.status, .ok)
+            let o = try ProjectAPITests.obj(res)
+            XCTAssertEqual(o["handled"] as? Bool, true)
+            XCTAssertEqual(o["selection"] as? [String], ["ayse"])
+        }
+    }
+
+    func testApprovalDecisionResolves() async throws {
+        let (server, service) = try makeServer()
+        await service.start(loadExternal: false)
+        let center = service.engine.approvals
+        let waiting = Task.detached {
+            await center.requestApproval(ApprovalRequest(id: "a9", taskID: "t", subtaskID: "s", tool: "shell", summary: "ls", createdAt: Date()))
+        }
+        while center.pendingRequests().isEmpty { await Task.yield() }
+        try await api.send(server, .post, "/api/approvals/a9", json: ["decision": "approveOnce"]) { res in
+            XCTAssertEqual(res.status, .noContent)
+        }
+        let decision = await waiting.value
+        XCTAssertEqual(decision, .approveOnce)
+        try await api.send(server, .post, "/api/approvals/a9", json: ["decision": "sometimes"]) { res in
+            XCTAssertEqual(res.status, .badRequest)
+        }
+        service.shutdown()
+    }
+
+    func testSettingsRoundTrip() async throws {
+        let (server, service) = try makeServer()
+        var s = service.settings; s.ollamaURL = "http://ollama.test:1"
+        let body = try JSONSerialization.jsonObject(with: JSON.encoder().encode(s))
+        try await api.send(server, .put, "/api/settings", json: body) { res in XCTAssertEqual(res.status, .ok) }
+        try await api.send(server, .get, "/api/settings") { res in
+            XCTAssertEqual(try ProjectAPITests.obj(res)["ollamaURL"] as? String, "http://ollama.test:1")
+        }
+        XCTAssertEqual(service.settings.ollamaURL, "http://ollama.test:1")
+    }
+
+    func testPeopleEditing() async throws {
+        let (server, service) = try makeServer()
+        try await api.send(server, .post, "/api/people", json: ["teamID": "software", "person": ["id": "can", "name": "Can Yıldız", "role": "Tester"]]) { res in
+            XCTAssertEqual(res.status, .ok)
+        }
+        XCTAssertTrue(service.company.allPeople.contains { $0.id == "can" })
+        try await api.send(server, .delete, "/api/people/can") { res in XCTAssertEqual(res.status, .noContent) }
+        XCTAssertFalse(service.company.allPeople.contains { $0.id == "can" })
+    }
+
+    func testMacOpenRejectsOutsidePath() async throws {
+        let mac = RecordingMac()
+        let (server, service) = try makeServer(mac: mac)
+        let p = service.createProject(name: "M", brief: "b")
+        try await api.send(server, .post, "/api/mac/open", json: ["projectID": p.id, "path": "../../x"]) { res in
+            XCTAssertEqual(res.status, .notFound)
+        }
+        XCTAssertTrue(mac.calls.current.isEmpty)
+        try await api.send(server, .post, "/api/mac/open", json: ["projectID": p.id, "path": "handoff/00-brief.md"]) { res in
+            XCTAssertEqual(res.status, .noContent)
+        }
+        try await api.send(server, .post, "/api/mac/reveal", json: ["projectID": p.id]) { res in XCTAssertEqual(res.status, .noContent) }
+        XCTAssertEqual(mac.calls.current, ["open 00-brief.md", "reveal \(p.folderURL.lastPathComponent)"])
+    }
+
+    func testChooseWorkspaceSavesSetting() async throws {
+        let (server, service) = try makeServer()
+        try await api.send(server, .post, "/api/mac/choose-workspace") { res in
+            XCTAssertEqual(try ProjectAPITests.obj(res)["path"] as? String, "/tmp/chosen-workspace")
+        }
+        XCTAssertEqual(service.settings.workspacePath, "/tmp/chosen-workspace")
     }
 }

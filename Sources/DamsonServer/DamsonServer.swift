@@ -26,12 +26,19 @@ public final class DamsonServer: @unchecked Sendable {
     let webRoot: URL
     let guardBox: Locked<AccessGuard>
     private let running = Locked<Task<Void, Never>?>(nil)
+    private let macBox: Locked<any MacActing>
+    /// Finder, open-with-app and the folder chooser (a recording fake in tests).
+    public var macActions: any MacActing {
+        get { macBox.current }
+        set { macBox.withLock { $0 = newValue } }
+    }
     static let cookieName = "damson_session"
     /// HTTP/1 servers move Host into `authority`; a raw Host field, when present, is read first.
     static let hostField = HTTPField.Name("Host")!
 
-    public init(service: DamsonService, port: Int, token: String, webRoot: URL) {
+    public init(service: DamsonService, port: Int, token: String, webRoot: URL, macActions: any MacActing = MacActions()) {
         self.service = service
+        self.macBox = Locked(macActions)
         self.webRoot = webRoot
         self.guardBox = Locked(AccessGuard(port: port, token: token))
     }
@@ -58,6 +65,7 @@ public final class DamsonServer: @unchecked Sendable {
         router.add(middleware: GuardMiddleware(server: self))
         addStateRoutes(to: router)
         addProjectRoutes(to: router)
+        addCompanyRoutes(to: router)
         addStaticRoutes(to: router)
         let bindPort = port ?? self.port
         return Application(
