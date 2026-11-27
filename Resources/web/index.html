@@ -1,4 +1,8 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Damson</title>
 <style>body{font:16px -apple-system,system-ui,sans-serif;margin:0;display:grid;place-items:center;height:100vh;background:#f6f4f8;color:#2b2233}@media (prefers-color-scheme:dark){body{background:#1d1820;color:#eee}}</style>
+<script>
+  // Sign-in link: keep the token for this origin (localStorage is per port, unlike cookies), then drop it from the address and history.
+  try { const t = new URLSearchParams(location.search).get("t"); if (t) { localStorage.setItem("damson.token", t); history.replaceState(null, "", "/"); } } catch (e) {}
+</script>
 </head><body><p>Damson web UI is coming. The API is running.</p></body></html>

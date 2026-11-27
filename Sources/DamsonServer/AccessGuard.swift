@@ -5,12 +5,14 @@ public enum AccessDecision: Equatable, Sendable {
     case allow
     /// Wrong Host (DNS rebinding) or a foreign Origin (another site, another local page).
     case forbidden(String)
-    /// No session cookie, or a wrong one.
+    /// No session token, or a wrong one.
     case unauthorized
 }
 
 /// Decides whether a request may reach Damson. The server runs commands on this Mac, so only the Damson UI
-/// opened from the app (it holds the session cookie) on 127.0.0.1 or localhost at our port gets through.
+/// opened from the app (it holds the session token) on 127.0.0.1 or localhost at our port gets through.
+/// The token travels in `Authorization: Bearer` (REST) or the WebSocket subprotocol `auth.<token>`, never in a cookie:
+/// browsers send localhost cookies to every port, including dev servers that agents start.
 public struct AccessGuard: Sendable {
     public let port: Int
     public let token: String
@@ -28,9 +30,9 @@ public struct AccessGuard: Sendable {
         return nil
     }
 
-    public func check(host: String?, origin: String?, cookieToken: String?) -> AccessDecision {
+    public func check(host: String?, origin: String?, token presented: String?) -> AccessDecision {
         if let reason = hostAndOriginOK(host: host, origin: origin) { return .forbidden(reason) }
-        guard let cookieToken, Self.constantTimeEqual(cookieToken, token) else { return .unauthorized }
+        guard let presented, Self.constantTimeEqual(presented, token) else { return .unauthorized }
         return .allow
     }
 

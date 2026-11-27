@@ -32,7 +32,6 @@ public final class DamsonServer: @unchecked Sendable {
         get { macBox.current }
         set { macBox.withLock { $0 = newValue } }
     }
-    static let cookieName = "damson_session"
     /// HTTP/1 servers move Host into `authority`; a raw Host field, when present, is read first.
     static let hostField = HTTPField.Name("Host")!
 
@@ -56,7 +55,7 @@ public final class DamsonServer: @unchecked Sendable {
     public var accessGuard: AccessGuard { guardBox.current }
     public var port: Int { guardBox.current.port }
 
-    /// The link that signs a browser in: it carries the token once, then the cookie takes over.
+    /// The link that signs a browser in: the page stores the token (localStorage is per port) and removes it from the address.
     public var url: URL { URL(string: "http://127.0.0.1:\(port)/?t=\(accessGuard.token)")! }
 
     /// Replaces the session token (open tabs must sign in again).
@@ -99,35 +98,44 @@ public final class DamsonServer: @unchecked Sendable {
     }
 }
 
-/// Rejects requests that are not from the Damson UI, and turns `/?t=<token>` into the session cookie.
+/// Rejects requests that are not from the Damson UI. Every request needs our Host (and Origin, when sent);
+/// /api also needs the session token. The UI's own files are not secret, so pages load without it
+/// (the sign-in link `/?t=<token>` is read by the page, which keeps the token in localStorage).
 struct GuardMiddleware: RouterMiddleware {
     typealias Context = DamsonContext
     let server: DamsonServer
+
+    static let protocolField = HTTPField.Name("Sec-WebSocket-Protocol")!
+    static let referrerField = HTTPField.Name("Referrer-Policy")!
+
+    /// The token a request presents: `Authorization: Bearer <t>`, or the WebSocket subprotocol `auth.<t>`.
+    static func presentedToken(_ request: Request) -> String? {
+        if let auth = request.headers[.authorization], auth.hasPrefix("Bearer ") { return String(auth.dropFirst(7)) }
+        if let protocols = request.headers[protocolField] {
+            for p in protocols.split(separator: ",").map({ $0.trimmingCharacters(in: .whitespaces) }) where p.hasPrefix("auth.") {
+                return String(p.dropFirst(5))
+            }
+        }
+        return nil
+    }
 
     func handle(_ request: Request, context: Context, next: (Request, Context) async throws -> Response) async throws -> Response {
         let g = server.accessGuard
         let host = request.headers[DamsonServer.hostField] ?? request.head.authority
         let origin = request.headers[.origin]
-        let isAPI = request.uri.path.hasPrefix("/api")
-
-        if request.uri.path == "/", let t = request.uri.queryParameters["t"] {
+        guard request.uri.path.hasPrefix("/api") else {
             if let reason = g.hostAndOriginOK(host: host, origin: origin) { return Self.refuse(reason, .forbidden, api: false) }
-            guard AccessGuard.constantTimeEqual(String(t), g.token) else {
-                return Self.refuse("This link is no longer valid. Open Damson again from the menu bar.", .unauthorized, api: false)
-            }
-            var response = Response(status: .seeOther, headers: [.location: "/", .cacheControl: "no-store"])
-            response.setCookie(Cookie(name: DamsonServer.cookieName, value: g.token, maxAge: 31_536_000, path: "/",
-                                      secure: false, httpOnly: true, sameSite: .strict))
+            var response = try await next(request, context)
+            response.headers[Self.referrerField] = "no-referrer"
             return response
         }
-
-        switch g.check(host: host, origin: origin, cookieToken: request.cookies[DamsonServer.cookieName]?.value) {
+        switch g.check(host: host, origin: origin, token: Self.presentedToken(request)) {
         case .allow:
             return try await next(request, context)
         case .forbidden(let reason):
-            return Self.refuse(reason, .forbidden, api: isAPI)
+            return Self.refuse(reason, .forbidden, api: true)
         case .unauthorized:
-            return Self.refuse("Open Damson from the menu bar to sign in.", .unauthorized, api: isAPI)
+            return Self.refuse("Open Damson from the menu bar to sign in.", .unauthorized, api: true)
         }
     }
 

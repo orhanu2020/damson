@@ -1,6 +1,7 @@
 import Foundation
 import CoreGraphics
 import Hummingbird
+import HTTPTypes
 import DamsonCore
 import DamsonService
 
@@ -75,7 +76,8 @@ struct FileEntry: Encodable {
 }
 
 extension DamsonServer {
-    static let layoutOps: Set<String> = ["moveStep", "moveDocument", "arrangeSteps", "setEdgeLabel", "addNote", "editNote", "removeNote"]
+    /// Edits the SwiftUI app allows while a project runs: positions and notes.
+    static let layoutOps: Set<String> = ["moveStep", "moveDocument", "setEdgeLabel", "addNote", "editNote", "removeNote"]
     static let runningMessage = "The project is running. Stop it first."
 
     func addProjectRoutes(to router: Router<DamsonContext>) {
@@ -117,6 +119,7 @@ extension DamsonServer {
 
         api.delete(":id") { _, context in
             let p = try await find(context)
+            if await running(p.id) { return JSON.error(Self.runningMessage, status: .conflict) }
             await MainActor.run { service.deleteProject(p.id) }
             return Response(status: .noContent)
         }
@@ -158,6 +161,7 @@ extension DamsonServer {
 
         api.put(":id/environments/:name") { request, context in
             let p = try await find(context)
+            if await running(p.id) { return JSON.error(Self.runningMessage, status: .conflict) }
             var env = try await request.decode(as: EnvSettings.self, context: context)
             env.name = try context.parameters.require("name")
             await MainActor.run { service.updateEnvironment(p.id, env) }
@@ -208,10 +212,22 @@ extension DamsonServer {
             var isDir: ObjCBool = false
             guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir), !isDir.boolValue,
                   let data = try? Data(contentsOf: url) else { return JSON.error("Not found.", status: .notFound) }
-            let type = MediaType.getMediaType(forExtension: url.pathExtension)?.description ?? "application/octet-stream"
-            return Response(status: .ok, headers: [.contentType: type, .cacheControl: "no-cache"],
+            return Response(status: .ok, headers: Self.projectFileHeaders(for: url),
                             body: .init(byteBuffer: ByteBuffer(bytes: data)))
         }
+    }
+
+    /// Agents write project files, so they are never active content on Damson's origin: no scripts run (CSP sandbox),
+    /// no type sniffing, and HTML, SVG and XML are sent as plain text.
+    static func projectFileHeaders(for url: URL) -> HTTPFields {
+        let ext = url.pathExtension.lowercased()
+        let active: Set<String> = ["html", "htm", "xhtml", "svg", "svgz", "xml", "xsl", "xslt", "js", "mjs", "css"]
+        let type: String
+        if active.contains(ext) { type = "text/plain; charset=utf-8" }
+        else if let media = MediaType.getMediaType(forExtension: ext), !media.description.contains("html"), !media.description.contains("xml") { type = media.description }
+        else { type = "application/octet-stream" }
+        return [.contentType: type, .cacheControl: "no-cache", .contentSecurityPolicy: "sandbox",
+                HTTPField.Name("X-Content-Type-Options")!: "nosniff"]
     }
 
     /// The documents a project shows: everything under handoff/, reports/, deploy/ and environments/.

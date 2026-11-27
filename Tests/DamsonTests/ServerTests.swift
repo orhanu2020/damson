@@ -5,28 +5,28 @@ final class ServerGuardTests: XCTestCase {
     let g = AccessGuard(port: 4100, token: "secret-token")
 
     func testGuardAllowsLocalHostsWithToken() {
-        XCTAssertEqual(g.check(host: "127.0.0.1:4100", origin: nil, cookieToken: "secret-token"), .allow)
-        XCTAssertEqual(g.check(host: "localhost:4100", origin: "http://localhost:4100", cookieToken: "secret-token"), .allow)
-        XCTAssertEqual(g.check(host: "127.0.0.1:4100", origin: "http://127.0.0.1:4100", cookieToken: "secret-token"), .allow)
+        XCTAssertEqual(g.check(host: "127.0.0.1:4100", origin: nil, token: "secret-token"), .allow)
+        XCTAssertEqual(g.check(host: "localhost:4100", origin: "http://localhost:4100", token: "secret-token"), .allow)
+        XCTAssertEqual(g.check(host: "127.0.0.1:4100", origin: "http://127.0.0.1:4100", token: "secret-token"), .allow)
     }
 
     func testGuardRejectsRebindingHost() {
-        guard case .forbidden = g.check(host: "evil.test:4100", origin: nil, cookieToken: "secret-token") else { return XCTFail() }
-        guard case .forbidden = g.check(host: nil, origin: nil, cookieToken: "secret-token") else { return XCTFail() }
+        guard case .forbidden = g.check(host: "evil.test:4100", origin: nil, token: "secret-token") else { return XCTFail() }
+        guard case .forbidden = g.check(host: nil, origin: nil, token: "secret-token") else { return XCTFail() }
     }
 
     func testGuardRejectsForeignOrigin() {
-        guard case .forbidden = g.check(host: "127.0.0.1:4100", origin: "https://evil.test", cookieToken: "secret-token") else { return XCTFail() }
-        guard case .forbidden = g.check(host: "127.0.0.1:4100", origin: "null", cookieToken: "secret-token") else { return XCTFail() }
+        guard case .forbidden = g.check(host: "127.0.0.1:4100", origin: "https://evil.test", token: "secret-token") else { return XCTFail() }
+        guard case .forbidden = g.check(host: "127.0.0.1:4100", origin: "null", token: "secret-token") else { return XCTFail() }
     }
 
     func testGuardRejectsWrongPortOrigin() {
-        guard case .forbidden = g.check(host: "127.0.0.1:4100", origin: "http://127.0.0.1:9999", cookieToken: "secret-token") else { return XCTFail() }
+        guard case .forbidden = g.check(host: "127.0.0.1:4100", origin: "http://127.0.0.1:9999", token: "secret-token") else { return XCTFail() }
     }
 
     func testGuardRequiresToken() {
-        XCTAssertEqual(g.check(host: "127.0.0.1:4100", origin: nil, cookieToken: nil), .unauthorized)
-        XCTAssertEqual(g.check(host: "127.0.0.1:4100", origin: nil, cookieToken: "x"), .unauthorized)
+        XCTAssertEqual(g.check(host: "127.0.0.1:4100", origin: nil, token: nil), .unauthorized)
+        XCTAssertEqual(g.check(host: "127.0.0.1:4100", origin: nil, token: "x"), .unauthorized)
     }
 
     func testPathGuardRejectsTraversalAbsoluteAndSymlinkEscape() throws {
@@ -83,23 +83,27 @@ final class ServerTests: XCTestCase {
     nonisolated func tab(_ extra: [HTTPField.Name: String] = [:], cookie: Bool = true) -> HTTPFields {
         var h = HTTPFields()
         h[DamsonServer.hostField] = "127.0.0.1:\(port)"
-        if cookie { h[.cookie] = "damson_session=\(token)" }
+        if cookie { h[.authorization] = "Bearer \(token)" }
         for (k, v) in extra { h[k] = v }
         return h
     }
 
-    func testTokenExchangeSetsCookieAndRedirects() async throws {
+    func testSignInLinkServesPageAndNeverSetsACookie() async throws {
         let (server, _) = try makeServer()
         try await server.application().test(.router) { client in
             try await client.execute(uri: "/?t=\(token)", method: .get, headers: tab(cookie: false)) { res in
-                XCTAssertEqual(res.status, .seeOther)
-                XCTAssertEqual(res.headers[.location], "/")
-                let cookie = res.headers[.setCookie] ?? ""
-                XCTAssertTrue(cookie.contains("damson_session=\(self.token)"), cookie)
-                XCTAssertTrue(cookie.contains("HttpOnly"), cookie)
-                XCTAssertTrue(cookie.contains("SameSite=Strict"), cookie)
+                XCTAssertEqual(res.status, .ok)
+                XCTAssertNil(res.headers[.setCookie])
+                XCTAssertEqual(res.headers[HTTPField.Name("Referrer-Policy")!], "no-referrer")
+                XCTAssertEqual(String(buffer: res.body), "PLACEHOLDER")
             }
-            try await client.execute(uri: "/?t=wrong", method: .get, headers: tab(cookie: false)) { res in
+            // A cookie is not a credential any more (cookies are shared by every port on localhost).
+            var h = tab(cookie: false); h[.cookie] = "damson_session=\(token)"
+            try await client.execute(uri: "/api/state", method: .get, headers: h) { res in
+                XCTAssertEqual(res.status, .unauthorized)
+            }
+            var wrong = tab(cookie: false); wrong[.authorization] = "Bearer nope"
+            try await client.execute(uri: "/api/state", method: .get, headers: wrong) { res in
                 XCTAssertEqual(res.status, .unauthorized)
             }
         }
@@ -151,8 +155,9 @@ final class ServerTests: XCTestCase {
             try await client.execute(uri: "/api/nope", method: .get, headers: tab()) { res in
                 XCTAssertEqual(res.status, .notFound)
             }
-            try await client.execute(uri: "/projects/abc", method: .get, headers: tab(cookie: false)) { res in
-                XCTAssertEqual(res.status, .unauthorized)
+            var h = tab(cookie: false); h[DamsonServer.hostField] = "evil.test:\(port)"
+            try await client.execute(uri: "/projects/abc", method: .get, headers: h) { res in
+                XCTAssertEqual(res.status, .forbidden)
             }
         }
     }
@@ -162,7 +167,7 @@ final class ServerTests: XCTestCase {
         var req = URLRequest(url: URL(string: "ws://localhost:\(port)/api/events")!)
         req.httpShouldHandleCookies = false
         req.setValue(origin ?? "http://localhost:\(port)", forHTTPHeaderField: "Origin")
-        if cookie { req.setValue("damson_session=\(token)", forHTTPHeaderField: "Cookie") }
+        if cookie { req.setValue("damson, auth.\(token)", forHTTPHeaderField: "Sec-WebSocket-Protocol") }
         let task = URLSession.shared.webSocketTask(with: req)
         task.resume()
         return task
@@ -192,6 +197,20 @@ final class ServerTests: XCTestCase {
         }
         for _ in 0..<200 where service.events.subscriberCount > 0 { try await Task.sleep(nanoseconds: 10_000_000) }
         XCTAssertEqual(service.events.subscriberCount, 0)
+    }
+
+    func testResetClosesOpenSockets() async throws {
+        let (server, _) = try makeServer()
+        try await server.application(port: 0).test(.live) { client in
+            let socket = browserSocket(port: client.port!)
+            let hello = try await socket.receive()
+            XCTAssertEqual(type(of: hello), "hello")
+            server.setToken("a-brand-new-token-value")
+            do {
+                _ = try await socket.receive()
+                XCTFail("socket kept streaming after reset")
+            } catch {}
+        }
     }
 
     func testEventsRefuseForeignOriginAndMissingCookie() async throws {
@@ -262,8 +281,9 @@ final class ProjectAPITests: XCTestCase {
             XCTAssertEqual(res.status, .conflict)
         }
         try await send(server, .post, "/api/projects/\(p.id)/start", json: [:]) { res in XCTAssertEqual(res.status, .conflict) }
-        // Layout is allowed while running.
-        try await send(server, .post, "/api/projects/\(p.id)/process", json: ["op": "arrangeSteps"]) { res in XCTAssertEqual(res.status, .ok) }
+        // Moving a step is allowed while running.
+        let step = p.steps[0].id
+        try await send(server, .post, "/api/projects/\(p.id)/process", json: ["op": "moveStep", "stepID": step, "x": 5, "y": 5]) { res in XCTAssertEqual(res.status, .ok) }
     }
 
     func testProcessAddStepReturnsCreatedID() async throws {
@@ -442,5 +462,41 @@ final class PortPickerTests: XCTestCase {
     func testWebRootFindsPlaceholderInRepo() {
         let root = DamsonServer.defaultWebRoot()
         XCTAssertTrue(FileManager.default.fileExists(atPath: root.appendingPathComponent("index.html").path), root.path)
+    }
+}
+
+// MARK: Final review fixes
+
+@MainActor
+final class ReviewFixTests: XCTestCase {
+    let t = ServerTests()
+    let api = ProjectAPITests()
+
+    func testDeleteAndEnvironmentAndTidyUpWhileRunningAre409() async throws {
+        let (server, service) = try t.makeServer()
+        let p = service.createProject(name: "R", brief: "b")
+        service.markRunningForTests(p.id)
+        try await api.send(server, .delete, "/api/projects/\(p.id)") { res in XCTAssertEqual(res.status, .conflict) }
+        try await api.send(server, .put, "/api/projects/\(p.id)/environments/qa", json: ["name": "qa", "target": "localDocker", "options": [:]]) { res in
+            XCTAssertEqual(res.status, .conflict)
+        }
+        try await api.send(server, .post, "/api/projects/\(p.id)/process", json: ["op": "arrangeSteps"]) { res in XCTAssertEqual(res.status, .conflict) }
+        XCTAssertNotNil(service.projects.first { $0.id == p.id })
+    }
+
+    func testAgentWrittenHTMLIsNotActiveContent() async throws {
+        let (server, service) = try t.makeServer()
+        let p = service.createProject(name: "H", brief: "b")
+        try Data("<script>fetch('/api/settings')</script>".utf8).write(to: p.folderURL.appendingPathComponent("handoff/report.html"))
+        try Data("<svg onload='x()'/>".utf8).write(to: p.folderURL.appendingPathComponent("handoff/a.svg"))
+        for file in ["handoff/report.html", "handoff/a.svg", "handoff/00-brief.md"] {
+            try await api.send(server, .get, "/api/projects/\(p.id)/files/\(file)") { res in
+                XCTAssertEqual(res.status, .ok)
+                XCTAssertEqual(res.headers[.contentSecurityPolicy], "sandbox", file)
+                XCTAssertEqual(res.headers[HTTPField.Name("X-Content-Type-Options")!], "nosniff", file)
+                let type = res.headers[.contentType] ?? ""
+                XCTAssertFalse(type.contains("html") || type.contains("svg") || type.contains("xml"), "\(file): \(type)")
+            }
+        }
     }
 }

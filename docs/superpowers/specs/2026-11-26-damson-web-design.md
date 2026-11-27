@@ -92,7 +92,8 @@ Exact endpoint list is the builder's to finish from the service's public methods
 ### 5.5 Security (the server can run commands on the Mac)
 
 - Bind to 127.0.0.1 only; random free port on first launch, remembered.
-- **Session token:** a random 256-bit token created at launch, stored in Keychain. "Open Damson" opens `http://127.0.0.1:<port>/?t=<token>`; the server swaps it for an `HttpOnly`, `SameSite=Strict` cookie and redirects to strip it from the URL. Every API and WebSocket request needs the cookie.
+- **Session token:** a random 256-bit token, stored in Keychain. "Open Damson" opens `http://127.0.0.1:<port>/?t=<token>`; the page stores it in `localStorage` (scoped to this port) and removes it from the address bar. Every API request sends `Authorization: Bearer <token>`; the WebSocket asks for subprotocols `damson, auth.<token>`. No cookie is used: browsers send localhost cookies to every port, including dev servers that agents start. (Changed after the final review of Plan 1.) The UI's own static files load without the token; Host and Origin are still checked.
+- **Agent-written project files** are served with `Content-Security-Policy: sandbox` and `nosniff`, and HTML/SVG/XML/JS/CSS as plain text, so a file an agent wrote can never run script on Damson's origin.
 - Reject requests whose `Host` is not `127.0.0.1:<port>` or `localhost:<port>` (DNS rebinding) and whose `Origin` (when present) is not the same origin (CSRF, other local sites). No CORS.
 - File endpoints only serve paths inside a project folder (resolve and check the real path).
 - Tool approvals keep going through the existing policy gate; the browser only answers them.
@@ -107,7 +108,7 @@ Same files and formats as today (`Company.load/save`, `ProjectStore`, `DamsonSet
 - **Where state lives:** chat history (`personChats`), person status, projects, approvals and logs live in `DamsonService`, so all tabs see the same data. The people selection and the open chat are per browser tab and are sent with each command.
 - **Mac-side actions** ("Show in Finder", "Open file", "Open reports", choosing the workspace folder) become endpoints that make the Mac app do it (`NSWorkspace`, `NSOpenPanel` brought to front). Documents and example pictures can also be viewed in the browser. These endpoints need the same session cookie and only accept paths inside a project folder or the workspace.
 - **Rollout steps 2 and 3 are internal.** The SwiftUI windows stay until step 4 and are not kept in sync with the web UI. Users get one front end at a time.
-- **Session token:** kept in Keychain across launches, so open tabs keep working after a restart. The cookie lasts one year. The menu has "Reset browser access", which makes a new token and signs out all tabs.
+- **Session token:** kept in Keychain across launches, so open tabs keep working after a restart. The menu has "Reset browser access", which makes a new token, signs out all tabs and closes their live-event sockets.
 - **Notifications** only open the browser at the approval. Approvals are answered in the web UI (or by typed words in the command box), not from the notification. A tool approval with no tab open waits, as it does today.
 - The uncommitted examples work (pictures and links) is committed before extraction starts and is part of what moves into `DamsonService`.
 

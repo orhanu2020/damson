@@ -13,7 +13,13 @@ extension DamsonServer {
 
         // Server → browser only. Commands go over REST.
         // The handler ends when the tab closes the socket (or the server shuts down); the subscription ends with it.
-        router.ws("/api/events") { inbound, outbound, _ in
+        // The browser asks for subprotocols ["damson", "auth.<token>"]; the server answers "damson".
+        // A socket ends when the session token changes (Reset browser access).
+        let server = self
+        router.ws("/api/events", shouldUpgrade: { _, _ in
+            .upgrade([GuardMiddleware.protocolField: "damson"])
+        }) { inbound, outbound, _ in
+            let token = server.accessGuard.token
             let stream = await MainActor.run { service.subscribe() }
             try await outbound.write(.text(#"{"type":"hello","payload":{"version":1}}"#))
             try await withThrowingTaskGroup(of: Void.self) { group in
@@ -27,6 +33,11 @@ extension DamsonServer {
                 group.addTask {
                     // The browser sends nothing; this only waits for the close.
                     for try await _ in inbound {}
+                }
+                group.addTask {
+                    while !Task.isCancelled, server.accessGuard.token == token {
+                        try await Task.sleep(nanoseconds: 300_000_000)
+                    }
                 }
                 _ = try await group.next()
                 group.cancelAll()
