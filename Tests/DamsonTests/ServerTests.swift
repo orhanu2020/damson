@@ -54,3 +54,155 @@ final class ServerGuardTests: XCTestCase {
         XCTAssertNotEqual(t, SessionToken.random())
     }
 }
+
+import Hummingbird
+import HummingbirdTesting
+import HummingbirdWSTesting
+import HummingbirdWSClient
+import HTTPTypes
+@testable import DamsonService
+@testable import DamsonCore
+import DamsonSupport
+
+/// Server tests: a service over temp files, a web root with a placeholder page.
+@MainActor
+final class ServerTests: XCTestCase {
+    nonisolated let token = "test-token-0123456789"
+    nonisolated let port = 4100
+
+    func makeServer() throws -> (DamsonServer, DamsonService) {
+        let (service, dir) = try makeService(teamAgent: StubTeamAgent(delayNanoseconds: 0))
+        let web = dir.appendingPathComponent("web")
+        try FileManager.default.createDirectory(at: web, withIntermediateDirectories: true)
+        try Data("PLACEHOLDER".utf8).write(to: web.appendingPathComponent("index.html"))
+        return (DamsonServer(service: service, port: port, token: token, webRoot: web), service)
+    }
+
+    /// Headers a browser tab of the Damson UI sends.
+    nonisolated func tab(_ extra: [HTTPField.Name: String] = [:], cookie: Bool = true) -> HTTPFields {
+        var h = HTTPFields()
+        h[DamsonServer.hostField] = "127.0.0.1:\(port)"
+        if cookie { h[.cookie] = "damson_session=\(token)" }
+        for (k, v) in extra { h[k] = v }
+        return h
+    }
+
+    func testTokenExchangeSetsCookieAndRedirects() async throws {
+        let (server, _) = try makeServer()
+        try await server.application().test(.router) { client in
+            try await client.execute(uri: "/?t=\(token)", method: .get, headers: tab(cookie: false)) { res in
+                XCTAssertEqual(res.status, .seeOther)
+                XCTAssertEqual(res.headers[.location], "/")
+                let cookie = res.headers[.setCookie] ?? ""
+                XCTAssertTrue(cookie.contains("damson_session=\(self.token)"), cookie)
+                XCTAssertTrue(cookie.contains("HttpOnly"), cookie)
+                XCTAssertTrue(cookie.contains("SameSite=Strict"), cookie)
+            }
+            try await client.execute(uri: "/?t=wrong", method: .get, headers: tab(cookie: false)) { res in
+                XCTAssertEqual(res.status, .unauthorized)
+            }
+        }
+    }
+
+    func testApiWithoutCookieIs401() async throws {
+        let (server, _) = try makeServer()
+        try await server.application().test(.router) { client in
+            try await client.execute(uri: "/api/state", method: .get, headers: tab(cookie: false)) { res in
+                XCTAssertEqual(res.status, .unauthorized)
+            }
+        }
+    }
+
+    func testApiWithForeignOriginOrHostIs403() async throws {
+        let (server, _) = try makeServer()
+        try await server.application().test(.router) { client in
+            try await client.execute(uri: "/api/state", method: .get, headers: tab([.origin: "https://evil.test"])) { res in
+                XCTAssertEqual(res.status, .forbidden)
+            }
+            var h = tab(); h[DamsonServer.hostField] = "evil.test:\(port)"
+            try await client.execute(uri: "/api/state", method: .get, headers: h) { res in
+                XCTAssertEqual(res.status, .forbidden)
+            }
+        }
+    }
+
+    func testStateReturnsProjects() async throws {
+        let (server, service) = try makeServer()
+        _ = service.createProject(name: "Alpha", brief: "b")
+        try await server.application().test(.router) { client in
+            try await client.execute(uri: "/api/state", method: .get, headers: tab()) { res in
+                XCTAssertEqual(res.status, .ok)
+                let obj = try JSONSerialization.jsonObject(with: Data(buffer: res.body)) as! [String: Any]
+                let projects = obj["projects"] as! [[String: Any]]
+                XCTAssertEqual(projects.first?["name"] as? String, "Alpha")
+                XCTAssertNotNil(obj["settings"]); XCTAssertNotNil(obj["company"])
+            }
+        }
+    }
+
+    func testUnknownPathServesIndex() async throws {
+        let (server, _) = try makeServer()
+        try await server.application().test(.router) { client in
+            try await client.execute(uri: "/projects/abc", method: .get, headers: tab()) { res in
+                XCTAssertEqual(res.status, .ok)
+                XCTAssertEqual(String(buffer: res.body), "PLACEHOLDER")
+            }
+            try await client.execute(uri: "/api/nope", method: .get, headers: tab()) { res in
+                XCTAssertEqual(res.status, .notFound)
+            }
+            try await client.execute(uri: "/projects/abc", method: .get, headers: tab(cookie: false)) { res in
+                XCTAssertEqual(res.status, .unauthorized)
+            }
+        }
+    }
+
+    /// A WebSocket the way a browser tab opens it: Origin and Cookie of the Damson UI.
+    nonisolated func browserSocket(port: Int, origin: String? = nil, cookie: Bool = true) -> URLSessionWebSocketTask {
+        var req = URLRequest(url: URL(string: "ws://localhost:\(port)/api/events")!)
+        req.httpShouldHandleCookies = false
+        req.setValue(origin ?? "http://localhost:\(port)", forHTTPHeaderField: "Origin")
+        if cookie { req.setValue("damson_session=\(token)", forHTTPHeaderField: "Cookie") }
+        let task = URLSession.shared.webSocketTask(with: req)
+        task.resume()
+        return task
+    }
+
+    nonisolated func type(of message: URLSessionWebSocketTask.Message) -> String {
+        guard case .string(let t) = message,
+              let o = try? JSONSerialization.jsonObject(with: Data(t.utf8)) as? [String: Any] else { return "" }
+        return o["type"] as? String ?? ""
+    }
+
+    func testEventsStreamAndSurviveAClosedTab() async throws {
+        let (server, service) = try makeServer()
+        try await server.application(port: 0).test(.live) { client in
+            let port = client.port!
+            // First tab: gets hello, then closes.
+            let first = browserSocket(port: port)
+            let m0 = try await first.receive(); XCTAssertEqual(type(of: m0), "hello")
+            first.cancel(with: .goingAway, reason: nil)
+            // Second tab keeps receiving.
+            let second = browserSocket(port: port)
+            let m1 = try await second.receive(); XCTAssertEqual(type(of: m1), "hello")
+            await MainActor.run { _ = service.createProject(name: "Live", brief: "b"); service.events.publish(.notice("x")) }
+            let m2 = try await second.receive(); XCTAssertEqual(type(of: m2), "project.updated")
+            let m3 = try await second.receive(); XCTAssertEqual(type(of: m3), "notice")
+            second.cancel(with: .goingAway, reason: nil)
+        }
+        for _ in 0..<200 where service.events.subscriberCount > 0 { try await Task.sleep(nanoseconds: 10_000_000) }
+        XCTAssertEqual(service.events.subscriberCount, 0)
+    }
+
+    func testEventsRefuseForeignOriginAndMissingCookie() async throws {
+        let (server, _) = try makeServer()
+        try await server.application(port: 0).test(.live) { client in
+            let port = client.port!
+            for socket in [browserSocket(port: port, origin: "https://evil.test"), browserSocket(port: port, cookie: false)] {
+                do {
+                    _ = try await socket.receive()
+                    XCTFail("upgraded a socket that should be refused")
+                } catch {}
+            }
+        }
+    }
+}

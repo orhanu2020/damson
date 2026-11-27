@@ -10,6 +10,8 @@ let package = Package(
     dependencies: [
         .package(url: "https://github.com/hummingbird-project/hummingbird.git", from: "2.20.0"),
         .package(url: "https://github.com/hummingbird-project/hummingbird-websocket.git", from: "2.8.0"),
+        .package(url: "https://github.com/apple/swift-http-types.git", from: "1.0.0"),
+        .package(url: "https://github.com/apple/swift-log.git", from: "1.5.0"),
     ],
     targets: [
         // Tiny shared utilities (locking, app paths). No dependencies.
@@ -29,7 +31,9 @@ let package = Package(
             "DamsonSupport", "DamsonTools", "DamsonCore", "DamsonService",
             .product(name: "Hummingbird", package: "hummingbird"),
             .product(name: "HummingbirdWebSocket", package: "hummingbird-websocket"),
-        ]),
+            .product(name: "HTTPTypes", package: "swift-http-types"),
+            .product(name: "Logging", package: "swift-log"),
+        ], resources: [.copy("Resources/web-placeholder")]),
         // Voice: wake word, speech-to-text, text-to-speech, conversation controller.
         .target(name: "DamsonVoice", dependencies: ["DamsonSupport"]),
         // SwiftUI: chat, Kanban board, settings, approvals, menu bar.
@@ -39,7 +43,9 @@ let package = Package(
             name: "DamsonTests",
             dependencies: ["DamsonSupport", "DamsonProviders", "DamsonStore", "DamsonTools", "DamsonCore", "DamsonService", "DamsonServer", "DamsonVoice",
                            .product(name: "HummingbirdTesting", package: "hummingbird"),
-                           .product(name: "HummingbirdWSClient", package: "hummingbird-websocket")]
+                           .product(name: "HummingbirdWSTesting", package: "hummingbird-websocket"),
+                           .product(name: "HummingbirdWSClient", package: "hummingbird-websocket"),
+                           .product(name: "HTTPTypes", package: "swift-http-types")]
         ),
     ]
 )
