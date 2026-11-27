@@ -51,6 +51,9 @@ public struct DamsonSettings: Codable, Equatable, Sendable {
     // Providers
     public var ollamaURL: String = "http://localhost:11434"
 
+    // Web UI: the local port the browser opens (chosen on first launch).
+    public var webPort: Int? = nil
+
     public init() {}
 
     /// The workspace folder as a URL, or nil when none is set.
@@ -65,7 +68,7 @@ public struct DamsonSettings: Codable, Equatable, Sendable {
         case soundsEnabled, soundOnNeedsInput, speakNeedsInput
         case voiceOutputEnabled, listeningAtLaunch, idleTimeoutSeconds, bargeInEnabled, speechLocale, voiceIdentifier, speechRate, endSilenceSeconds
         case allowServerSpeechRecognition, debugLogPath, echoCancellation, microphoneUID
-        case ollamaURL, trustLevel, workspacePath
+        case ollamaURL, trustLevel, workspacePath, webPort
     }
 
     public init(from decoder: Decoder) throws {
@@ -92,6 +95,7 @@ public struct DamsonSettings: Codable, Equatable, Sendable {
         if let v = try c.decodeIfPresent(String.self, forKey: .ollamaURL) { ollamaURL = v }
         if let v = try c.decodeIfPresent(TrustLevel.self, forKey: .trustLevel) { trustLevel = v }
         if let v = try c.decodeIfPresent(String.self, forKey: .workspacePath) { workspacePath = v }
+        if let v = try c.decodeIfPresent(Int.self, forKey: .webPort) { webPort = v }
     }
 
     // MARK: Persistence in UserDefaults

@@ -43,14 +43,18 @@ public final class AppModel: ObservableObject {
     var speakingCommands = 0
     /// True while the Company tab is open: spoken commands naming a person or team go there instead of the chat.
     public var companyViewActive = false
-    @Published public var approvals: [ApprovalRequest] = []
-    @Published public var settings: DamsonSettings {
-        didSet { settingsChanged() }
+    public var approvals: [ApprovalRequest] { service.approvals }
+    public var settings: DamsonSettings {
+        get { service.settings }
+        set { service.updateSettings(newValue) }
     }
-    @Published public var notice: String = ""
-    @Published public var mcpLog: [String] = []
-    @Published public var ollamaModels: [String] = []
-    @Published public var localPresetMessage: String = ""
+    public var notice: String {
+        get { service.notice }
+        set { service.notice = newValue }
+    }
+    public var mcpLog: [String] { service.mcpLog }
+    public var ollamaModels: [String] { service.ollamaModels }
+    public var localPresetMessage: String { service.localPresetMessage }
 
     /// True when at least one role is routed to Claude (your Claude subscription through Claude Code).
     public var usesClaude: Bool {
@@ -65,7 +69,6 @@ public final class AppModel: ObservableObject {
 
     public init() {
         let loaded = DamsonSettings.load()
-        self.settings = loaded
 
         var startupNotice = ""
         let store: DamsonStore
@@ -81,8 +84,8 @@ public final class AppModel: ObservableObject {
         let status = VoiceStatus()
         self.voiceStatus = status
         self.voice = VoiceController(status: status)
-        self.notice = startupNotice
         self.service = DamsonService(engine: engine, settings: loaded)
+        service.notice = startupNotice
         let voice = self.voice
         service.onReplySentence = { [weak self] sentence in
             Task { @MainActor in if (self?.speakingCommands ?? 0) > 0 { voice.speak(sentence) } }
@@ -98,11 +101,7 @@ public final class AppModel: ObservableObject {
         guard !started else { return }
         started = true
 
-        Timer.publish(every: 1.5, on: .main, in: .common).autoconnect()
-            .sink { [weak self] _ in self?.service.syncProjectsFromDisk() }
-            .store(in: &cancellables)
-
-        let stream = engine.bus.subscribe()
+        let stream = service.subscribe()
         Task { [weak self] in
             for await event in stream {
                 await self?.handle(event)
@@ -127,20 +126,12 @@ public final class AppModel: ObservableObject {
         conversationKey.registerConversationShortcut()
 
         requestNotificationPermission()
-        refreshOllamaModels()
-
         if settings.listeningAtLaunch { voice.startListening() }
-        mcpLog = await engine.loadMCP()
+        await service.start()
     }
 
     // MARK: Settings
 
-    private func settingsChanged() {
-        settings.save()
-        service.settings = settings
-        engine.updateSettings(settings)
-        applyVoiceConfig()
-    }
 
     private func applyVoiceConfig() {
         var c = VoiceConfig()
@@ -158,35 +149,9 @@ public final class AppModel: ObservableObject {
         voice.updateConfig(c)
     }
 
-    /// One click: route chat to local Ollama models (no Claude API key needed).
-    public func useLocalModelsOnly() {
-        let installed = ollamaModels
-        guard !installed.isEmpty else {
-            localPresetMessage = "No local models found. Start Ollama and pull a model first, then press Refresh local models."
-            return
-        }
-        let assistant = installed.first(where: { $0 == "qwen3.6:35b-a3b" })
-            ?? installed.first(where: { $0.contains("35b-a3b") })
-            ?? installed.first(where: { $0.hasPrefix("qwen3") && !$0.contains("coder") })
-            ?? installed[0]
-        settings.routing = RoutingTable.allLocal(assistant: assistant)
-        localPresetMessage = "Chat now uses the local model \(assistant)."
-    }
-
-    public func refreshOllamaModels() {
-        let url = URL(string: settings.ollamaURL) ?? URL(string: "http://localhost:11434")!
-        Task {
-            let names = await OllamaProvider.installedModels(baseURL: url)
-            await MainActor.run { self.ollamaModels = names }
-        }
-    }
-
-    public func reloadMCP() {
-        Task {
-            let log = await engine.loadMCP()
-            await MainActor.run { self.mcpLog = log }
-        }
-    }
+    public func useLocalModelsOnly() { service.useLocalModelsOnly() }
+    public func refreshOllamaModels() { service.refreshOllamaModels() }
+    public func reloadMCP() { service.reloadMCP() }
 
     // MARK: Voice input
 
@@ -240,24 +205,23 @@ public final class AppModel: ObservableObject {
     // MARK: Approvals
 
     public func resolve(_ request: ApprovalRequest, _ decision: ApprovalDecision) {
-        engine.resolveApproval(id: request.id, decision: decision)
+        service.resolveApproval(id: request.id, decision)
     }
 
     // MARK: Events
 
-    private func handle(_ event: DamsonEvent) {
+    /// The Mac app's own reactions to service events: sounds, spoken alerts, notifications, voice settings.
+    private func handle(_ event: ServiceEvent) {
         switch event {
         case .approvalRequested(let a):
-            approvals.append(a)
             alert(sound: settings.soundOnNeedsInput, name: "Ping",
                   speak: settings.speakNeedsInput,
                   text: "I need your approval. \(a.summary). Say approve, or deny.")
             postSystemNotification(title: "Damson needs approval", body: a.summary)
 
-        case .approvalResolved(let a, _):
-            approvals.removeAll { $0.id == a.id }
-
-        case .log:
+        case .settingsUpdated:
+            applyVoiceConfig()
+        default:
             break
         }
     }
@@ -315,7 +279,7 @@ public final class AppModel: ObservableObject {
 
     public func shutdown() {
         voice.stopListening()
-        engine.mcp.shutdown()
+        service.shutdown()
         hotKey.unregister()
         conversationKey.unregister()
     }

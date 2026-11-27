@@ -14,7 +14,8 @@ func makeService(teamAgent: TeamAgent = LangGraphTeamAgent()) throws -> (DamsonS
     let engine = DamsonEngine(store: try DamsonStore.inMemory(), settings: settings)
     let service = DamsonService(engine: engine, settings: settings,
                                 projectsFile: dir.appendingPathComponent("projects.json"),
-                                companyFile: dir.appendingPathComponent("company.json"), teamAgent: teamAgent)
+                                companyFile: dir.appendingPathComponent("company.json"), teamAgent: teamAgent,
+                                saveSettings: { _ in })
     return (service, dir)
 }
 
@@ -121,5 +122,46 @@ final class ServiceTests: XCTestCase {
         XCTAssertNil(service.personChats["ayse"])
         let decision = await waiting.value
         XCTAssertNotEqual(decision, .deny)
+    }
+
+    // MARK: Settings (Task 5)
+
+    func testSettingsWithoutWebPortDecode() throws {
+        let old = #"{"workspacePath":"~/Work","trustLevel":"ask"}"#
+        let s = try JSONDecoder().decode(DamsonSettings.self, from: Data(old.utf8))
+        XCTAssertNil(s.webPort)
+        XCTAssertEqual(s.workspacePath, "~/Work")
+        var withPort = s; withPort.webPort = 5173
+        let back = try JSONDecoder().decode(DamsonSettings.self, from: JSONEncoder().encode(withPort))
+        XCTAssertEqual(back.webPort, 5173)
+    }
+
+    @MainActor
+    func testUpdateSettingsReachesEngineAndPublishes() async throws {
+        let (service, _) = try makeService()
+        let stream = service.subscribe()
+        var s = service.settings; s.ollamaURL = "http://x.test:1"
+        service.updateSettings(s)
+        XCTAssertEqual(service.engine.settings.ollamaURL, "http://x.test:1")
+        var it = stream.makeAsyncIterator()
+        guard case .settingsUpdated(let got)? = await it.next() else { return XCTFail("no event") }
+        XCTAssertEqual(got.ollamaURL, "http://x.test:1")
+    }
+
+    @MainActor
+    func testApprovalsFollowTheEngine() async throws {
+        let (service, _) = try makeService()
+        await service.start(loadExternal: false)
+        let center = service.engine.approvals
+        let waiting = Task.detached {
+            await center.requestApproval(ApprovalRequest(id: "a2", taskID: "t", subtaskID: "s", tool: "shell", summary: "ls", createdAt: Date()))
+        }
+        for _ in 0..<200 where service.approvals.isEmpty { try await Task.sleep(nanoseconds: 5_000_000) }
+        XCTAssertEqual(service.approvals.map { $0.id }, ["a2"])
+        service.resolveApproval(id: "a2", .deny)
+        _ = await waiting.value
+        for _ in 0..<200 where !service.approvals.isEmpty { try await Task.sleep(nanoseconds: 5_000_000) }
+        XCTAssertTrue(service.approvals.isEmpty)
+        service.shutdown()
     }
 }

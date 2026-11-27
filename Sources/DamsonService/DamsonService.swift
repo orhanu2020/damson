@@ -5,6 +5,7 @@ import DamsonProviders
 import DamsonStore
 import DamsonTools
 import DamsonCore
+import DamsonTools
 
 /// Damson's app model without any user interface: company, projects and their runs, agent chats,
 /// approvals and settings. Front ends (the SwiftUI app, the web server) read its state and listen to `subscribe()`.
@@ -45,15 +46,25 @@ public final class DamsonService: ObservableObject {
     @Published public internal(set) var personResponding: Set<String> = []
     /// Called with each sentence an agent replies (the SwiftUI app speaks them while it still has voice).
     public var onReplySentence: (@Sendable (String) -> Void)?
-    /// Settings the service works with. Front ends change them through the owner (see `updateSettings`).
-    @Published public var settings: DamsonSettings
+    /// Change them with `updateSettings`, which saves them and tells the engine.
+    @Published public internal(set) var settings: DamsonSettings
+    /// Tool approvals waiting for the user, oldest first.
+    @Published public internal(set) var approvals: [ApprovalRequest] = []
+    @Published public var notice: String = ""
+    @Published public internal(set) var mcpLog: [String] = []
+    @Published public internal(set) var ollamaModels: [String] = []
+    @Published public internal(set) var localPresetMessage: String = ""
+    let saveSettings: (DamsonSettings) -> Void
+    var started = false
+    var background: [Task<Void, Never>] = []
 
     var projectTasks: [String: Task<Void, Never>] = [:]
     var reloadingProjects = false
     var projectsStamp: Date?
 
     public init(engine: DamsonEngine, settings: DamsonSettings, projectsFile: URL? = nil, companyFile: URL? = nil,
-                teamAgent: TeamAgent = LangGraphTeamAgent()) {
+                teamAgent: TeamAgent = LangGraphTeamAgent(), saveSettings: @escaping (DamsonSettings) -> Void = { $0.save() }) {
+        self.saveSettings = saveSettings
         self.engine = engine
         self.settings = settings
         self.teamAgent = teamAgent
