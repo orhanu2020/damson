@@ -15,11 +15,18 @@ public enum SessionToken {
             .replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
     }
 
+    /// The saved token, or a new one (saved). If the user does not allow Keychain access, a token for this launch only:
+    /// tabs then need the menu's Open Damson again after a restart.
     public static func loadOrCreate() -> String {
-        if let existing = read() { return existing }
-        let token = random()
-        write(token)
-        return token
+        switch read() {
+        case .found(let existing): return existing
+        case .missing:
+            let token = random()
+            write(token)
+            return token
+        case .denied:
+            return random()
+        }
     }
 
     /// A new token: every open browser tab must be opened again from the app.
@@ -34,13 +41,17 @@ public enum SessionToken {
         [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: account]
     }
 
-    private static func read() -> String? {
+    private enum ReadResult { case found(String), missing, denied }
+
+    private static func read() -> ReadResult {
         var q = query
         q[kSecReturnData as String] = true
         q[kSecMatchLimit as String] = kSecMatchLimitOne
         var item: CFTypeRef?
-        guard SecItemCopyMatching(q as CFDictionary, &item) == errSecSuccess, let data = item as? Data else { return nil }
-        return String(data: data, encoding: .utf8)
+        let status = SecItemCopyMatching(q as CFDictionary, &item)
+        if status == errSecItemNotFound { return .missing }
+        guard status == errSecSuccess, let data = item as? Data, let token = String(data: data, encoding: .utf8) else { return .denied }
+        return .found(token)
     }
 
     private static func write(_ token: String) {

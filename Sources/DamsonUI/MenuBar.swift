@@ -1,40 +1,20 @@
 import SwiftUI
 import AppKit
-import DamsonVoice
 
-/// Draws the butler glyph for the menu bar, with a small badge showing the voice state.
+/// The butler glyph for the menu bar. A small dot shows that something waits for the user.
 enum MenuBarIcon {
     static let base: NSImage? = {
         guard let url = Bundle.main.url(forResource: "MenuBarIcon", withExtension: "png") else { return nil }
         return NSImage(contentsOf: url)
     }()
 
-    static func image(for mode: VoiceMode) -> NSImage? {
+    static func image(waiting: Bool) -> NSImage? {
         guard let base = base else { return nil }
-        let size = NSSize(width: 22, height: 18)
-        let image = NSImage(size: size, flipped: false) { _ in
-            let alpha: CGFloat = (mode == .off) ? 0.5 : 1.0
-            base.draw(in: NSRect(x: 1, y: 1, width: 16, height: 16), from: .zero, operation: .sourceOver, fraction: alpha)
-            NSColor.black.setFill()
-            NSColor.black.setStroke()
-            switch mode {
-            case .off:
-                let slash = NSBezierPath()
-                slash.move(to: NSPoint(x: 2, y: 2))
-                slash.line(to: NSPoint(x: 17, y: 16))
-                slash.lineWidth = 1.6
-                slash.stroke()
-            case .listening:
+        let image = NSImage(size: NSSize(width: 22, height: 18), flipped: false) { _ in
+            base.draw(in: NSRect(x: 1, y: 1, width: 16, height: 16), from: .zero, operation: .sourceOver, fraction: 1)
+            if waiting {
+                NSColor.black.setFill()
                 NSBezierPath(ovalIn: NSRect(x: 16.5, y: 1.5, width: 5, height: 5)).fill()
-            case .thinking:
-                let ring = NSBezierPath(ovalIn: NSRect(x: 16.5, y: 1.5, width: 5, height: 5))
-                ring.lineWidth = 1.2
-                ring.stroke()
-            case .speaking:
-                let ring = NSBezierPath(ovalIn: NSRect(x: 15.5, y: 0.5, width: 7, height: 7))
-                ring.lineWidth = 1.1
-                ring.stroke()
-                NSBezierPath(ovalIn: NSRect(x: 17.7, y: 2.7, width: 2.6, height: 2.6)).fill()
             }
             return true
         }
@@ -43,58 +23,43 @@ enum MenuBarIcon {
     }
 }
 
-/// Shows the butler in the menu bar; the badge shows the current voice state.
 public struct MenuBarLabel: View {
-    @ObservedObject var status: VoiceStatus
+    @ObservedObject var model: AppModel
 
-    public init(status: VoiceStatus) {
-        self.status = status
-    }
-
-    var fallbackSymbol: String {
-        switch status.mode {
-        case .off: return "mic.slash"
-        case .listening: return "waveform"
-        case .thinking: return "ellipsis.bubble"
-        case .speaking: return "speaker.wave.2"
-        }
-    }
+    public init(model: AppModel) { self.model = model }
 
     public var body: some View {
-        if let image = MenuBarIcon.image(for: status.mode) {
+        if let image = MenuBarIcon.image(waiting: !model.menuBadge.isEmpty) {
             Image(nsImage: image)
         } else {
-            Image(systemName: fallbackSymbol)
+            Image(systemName: model.menuBadge.isEmpty ? "leaf" : "leaf.fill")
         }
     }
 }
 
+/// Damson lives in the browser; the menu bar opens it and shows what waits for you.
 public struct MenuBarContent: View {
     @ObservedObject var model: AppModel
-    @ObservedObject var status: VoiceStatus
 
-    public init(model: AppModel) {
-        self.model = model
-        self.status = model.voiceStatus
-    }
+    public init(model: AppModel) { self.model = model }
 
     public var body: some View {
-        Text("Damson · \(status.mode.label)")
+        Text(model.webServer.map { "Damson · \($0.url.host() ?? "127.0.0.1"):\($0.port)" } ?? "Damson · web server not running")
         if !model.menuBadge.isEmpty {
             Text(model.menuBadge)
         }
-        Divider()
-        Button("Open Damson") {
-            MainWindowManager.shared.show(model: model)
+        if !model.notice.isEmpty {
+            Text(model.notice)
         }
-        Button("Open in browser") { model.openInBrowser() }
+        Divider()
+        Button("Open Damson") { model.openInBrowser() }
+            .keyboardShortcut("o")
             .disabled(model.webServer == nil)
         Button("Reset browser access") { model.resetBrowserAccess() }
             .disabled(model.webServer == nil)
-        Button(status.mode == .off ? "Start listening" : "Stop listening") { model.toggleListening() }
-        if status.mode == .speaking {
-            Button("Stop talking") { model.voice.stopSpeaking() }
-        }
+        Divider()
+        Button("Show agents' sandbox browser") { model.showSandboxBrowser() }
+        Button("Clear sandbox browser data") { model.clearBrowserData() }
         Divider()
         Button("Quit Damson") {
             model.shutdown()
@@ -104,7 +69,7 @@ public struct MenuBarContent: View {
     }
 }
 
-/// Keeps Damson running in the menu bar when the window is closed. Quit only from the menu.
+/// Keeps Damson running in the menu bar with no Dock icon. On first launch it opens Damson in the browser.
 public final class DamsonAppDelegate: NSObject, NSApplicationDelegate {
     public override init() {
         super.init()
@@ -112,6 +77,7 @@ public final class DamsonAppDelegate: NSObject, NSApplicationDelegate {
 
     public func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
+        // The agents' sandbox browser is a window: when it closes, go back to menu-bar only.
         NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: nil, queue: .main) { _ in
             DispatchQueue.main.async {
                 let visible = NSApp.windows.filter { $0.isVisible && $0.canBecomeMain }
@@ -122,28 +88,5 @@ public final class DamsonAppDelegate: NSObject, NSApplicationDelegate {
 
     public func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         return false
-    }
-}
-
-/// Owns the main window directly (AppKit), because SwiftUI's openWindow is unreliable from a menu-bar-only app.
-@MainActor
-final class MainWindowManager {
-    static let shared = MainWindowManager()
-    private var window: NSWindow?
-
-    func show(model: AppModel) {
-        NSApp.setActivationPolicy(.regular)
-        if window == nil {
-            let hosting = NSHostingController(rootView: RootView(model: model))
-            let w = NSWindow(contentViewController: hosting)
-            w.title = "Damson"
-            w.styleMask = [.titled, .closable, .miniaturizable, .resizable]
-            w.setContentSize(NSSize(width: 1100, height: 700))
-            w.isReleasedWhenClosed = false
-            w.center()
-            window = w
-        }
-        window?.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
     }
 }

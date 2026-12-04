@@ -34,14 +34,12 @@ let package = Package(
             .product(name: "HTTPTypes", package: "swift-http-types"),
             .product(name: "Logging", package: "swift-log"),
         ]),
-        // Voice: wake word, speech-to-text, text-to-speech, conversation controller.
-        .target(name: "DamsonVoice", dependencies: ["DamsonSupport"]),
-        // SwiftUI: chat, Kanban board, settings, approvals, menu bar.
-        .target(name: "DamsonUI", dependencies: ["DamsonSupport", "DamsonProviders", "DamsonStore", "DamsonTools", "DamsonCore", "DamsonService", "DamsonServer", "DamsonVoice"]),
+        // The menu-bar app: starts the service and the web server, opens Damson in the browser, notifies.
+        .target(name: "DamsonUI", dependencies: ["DamsonSupport", "DamsonProviders", "DamsonStore", "DamsonTools", "DamsonCore", "DamsonService", "DamsonServer"]),
         .executableTarget(name: "DamsonApp", dependencies: ["DamsonUI"]),
         .testTarget(
             name: "DamsonTests",
-            dependencies: ["DamsonSupport", "DamsonProviders", "DamsonStore", "DamsonTools", "DamsonCore", "DamsonService", "DamsonServer", "DamsonVoice",
+            dependencies: ["DamsonSupport", "DamsonProviders", "DamsonStore", "DamsonTools", "DamsonCore", "DamsonService", "DamsonServer",
                            .product(name: "HummingbirdTesting", package: "hummingbird"),
                            .product(name: "HummingbirdWSTesting", package: "hummingbird-websocket"),
                            .product(name: "HummingbirdWSClient", package: "hummingbird-websocket"),

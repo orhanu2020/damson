@@ -44,8 +44,6 @@ public final class DamsonService: ObservableObject {
     /// Direct chats with people, by person id.
     @Published public internal(set) var personChats: [String: [ChatMessage]] = [:]
     @Published public internal(set) var personResponding: Set<String> = []
-    /// Called with each sentence an agent replies (the SwiftUI app speaks them while it still has voice).
-    public var onReplySentence: (@Sendable (String) -> Void)?
     /// Change them with `updateSettings`, which saves them and tells the engine.
     @Published public internal(set) var settings: DamsonSettings
     /// Tool approvals waiting for the user, oldest first.

@@ -1,58 +1,42 @@
 # Damson
 
-A vendor-agnostic, voice-first AI assistant for macOS. Press **Start listening**, talk to it like a person, and it answers by voice or text.
+An AI software delivery team that runs on your Mac. You describe an application; Damson's agents take it from requirements and design to build, review, test and deployment, and stop at the approval steps for your decision.
 
-- Native Swift + SwiftUI, macOS 14+, menu-bar app that keeps running when the window is closed
-- Models behind one `LLMProvider` protocol: **Claude** (default) and **Ollama** (local) included; adding OpenAI or Gemini is one new file
-- Tool layer with an approval policy (**anything that changes your Mac or an online account asks you first**); the task/helper-agent system that used it has been removed, so it is currently unused
-- Voice in and out, with barge-in (interrupt Damson mid-sentence) and push to talk
+- **Runs in your browser, works on your Mac.** Damson.app sits in the menu bar and serves its web app on `127.0.0.1` only. Agents run on this Mac with your own Claude Code (your Claude subscription, no API key) or local Ollama models, in project folders in your workspace.
+- **Projects:** high-level requirements, unlimited example pictures and links, a drag-and-connect process editor, progress with approval gates, and the documents agents write.
+- **Office and Agents:** a pool of agents with roles, capabilities, models, skills and tools; chat with one, or give several a command.
+- **Safe by design:** anything that changes your Mac or an online account asks first (per-project modes from Manual to Bypass); approval steps in the process always wait for you.
 
-See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the design and diagrams.
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [the web design](docs/superpowers/specs/2026-11-26-damson-web-design.md).
 
-> **Status: first version, written without a compiler.** The code has been syntax-checked but not yet built or run. Expect a few compiler errors on the first `swift build`; they should be quick fixes. See "First build" below.
+## Build and run
 
-## First build
-
-Requirements: macOS 14 or later, Xcode 15.3+ (or the Command Line Tools with Swift 5.9+).
+Requirements: macOS 14 or later, Xcode 15.3+ (Swift 5.9+), Node.js 20+ (for the web UI), and [Claude Code](https://claude.com/claude-code) signed in (run `claude` once in Terminal).
 
 ```bash
 cd ~/Projects/Damson
-swift build          # compile everything
-swift test           # run the unit tests (no network, no API key needed)
-scripts/make_app.sh  # builds build/Damson.app
+swift test                 # Swift unit tests
+(cd web && npm test)       # web UI unit tests
+scripts/make_app.sh        # builds build/Damson.app, web UI included
 open build/Damson.app
 ```
 
-Use the `.app` (not `swift run`): macOS only shows the microphone and speech-recognition permission prompts for a proper app bundle.
+On launch Damson opens in your default browser. Later, click the Damson icon in the menu bar and choose **Open Damson**.
 
-You can also open `Package.swift` in Xcode and run the `Damson` scheme for development.
-
-## First run
-
-1. Click the menu-bar icon, choose **Open Damson**, go to **Settings**.
-2. Install Claude Code and sign in with your Claude account (run `claude` once in Terminal). Damson uses that login, so Claude runs on your subscription and no API key is needed.
-3. In **Chat**, click **Start listening** and approve the microphone and speech-recognition prompts.
-4. Press **Start listening** and talk freely. It keeps listening until you press **Stop listening**.
-
-Push to talk: hold **Control + Option + Space** anywhere, speak, release.
+The first time (and, with a development build, after each rebuild) macOS asks whether Damson may use its Keychain item, where it keeps the browser's sign-in key. Choose **Always Allow**.
 
 ## Using it
 
-| You say or do | What happens |
-|---|---|
-| "What time is it in Tokyo?" | Answered directly |
-| A tool wants to change something | An approval card appears (and is read aloud). Click, or say "approve" or "deny" (currently unused, see Safety model) |
-| Interrupt while Damson is talking | It stops and listens |
-
-Approvals are decided only by you, by your clicks or your exact spoken words. A model can never approve an action.
+1. **Agents:** press **Add standard agents** for a team per step of the delivery process, or add your own.
+2. **Projects → New project:** name, high-level requirements, example pictures (choose, drop or paste, as many as you like) and links. Nothing runs until you press **Start**.
+3. **Process** tab: change the steps, who does them, what they read and write. **Progress** tab: follow the run and approve or reject at the gates.
+4. **Office:** click an agent to chat (text and pictures), shift-click or click a team to command several.
 
 ## Damson in the browser
 
-Damson.app also serves a web version of the whole app on this Mac only (`127.0.0.1`). Click the Damson icon in the menu bar and choose **Open in browser**: the link signs the tab in, and the page keeps its key for that address only. Agents still run on this Mac with your own Claude Code.
-
-- **Reset browser access** in the menu signs out every tab and closes their live connections.
-- Files agents write are shown as plain text, never run as web pages.
-- Developing the web UI: `cd web && npm install && DAMSON_PORT=<port> npm run dev` (Vite proxies `/api` to the running app); `npm test` runs its unit tests. `./scripts/make_app.sh` builds it into the app.
+- The menu's **Open Damson** link signs the tab in; the page keeps its key for that address only (never in a cookie). **Reset browser access** signs out every tab and closes their live connections.
+- The server listens on 127.0.0.1 only and refuses other hosts and other sites. Files agents write are shown as plain text, never run as web pages.
+- Developing the web UI: `cd web && npm install && DAMSON_PORT=<port> npm run dev` (Vite proxies `/api` to the running app).
 
 ## Safety model
 
@@ -80,34 +64,18 @@ Then use Settings > Reload MCP servers. MCP tools need approval unless the serve
 ```
 Sources/
   DamsonSupport/    locking helper, app paths
-  DamsonProviders/  LLMProvider protocol, neutral types, Claude + Ollama adapters, model router
+  DamsonProviders/  LLMProvider protocol, neutral types, Claude Code + Ollama adapters, model router
   DamsonStore/      SQLite (system library)
   DamsonTools/      Tool protocol, policy gate, shell classifier, files, web, sandbox browser, MCP client
-  DamsonCore/       engine (conversation), approvals, company view
-  DamsonVoice/      speech-to-text, text-to-speech, conversation controller, hotkey
-  DamsonUI/         SwiftUI: chat, company, settings, approvals, menu bar
+  DamsonCore/       engine, approvals, company, projects and the delivery process
+  DamsonService/    the app model without UI: projects and runs, chats, commands, approvals, settings, events
+  DamsonServer/     local web server: REST + WebSocket API, access guard, Mac actions
+  DamsonUI/         the menu-bar app: starts everything, notifications, opens the browser
   DamsonApp/        @main
+web/                the browser UI (React + TypeScript + Vite)
 Tests/DamsonTests/  unit tests
-docs/               architecture notes
+docs/               architecture and design notes
 ```
-
-## Implementation status
-
-| Milestone | State |
-|---|---|
-| M1 shell, store, settings | written |
-| M2 provider layer + Claude, contract-style tests | written |
-| M3 orchestrator (classify, plan, schedule, report, verify) | removed |
-| M4 Kanban board | removed |
-| M5 policy gate, approvals, shell/files tools | written, unit-tested |
-| M6 voice: conversation mode, barge-in, push to talk, notifications | written; no wake word, listening starts with the button |
-| M6 WhisperKit speech-to-text | **not done** (Apple on-device speech is used) |
-| M7 sandboxed browser, MCP | written |
-| M8 Ollama provider, packaging script | written; signing/notarization for public release still to do |
-
-Known gaps: quiet hours, a "which approvals are remembered" screen.
-
-The task system (classifier, planner, helper agents, Kanban board) was removed. The tool layer, approvals and sandbox browser remain but have no caller.
 
 ## License
 

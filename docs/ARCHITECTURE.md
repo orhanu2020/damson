@@ -1,5 +1,7 @@
 # Damson: Architecture
 
+> **Update (2026-12):** Damson no longer has native windows or voice. The app model lives in `DamsonService`, the browser UI is served by `DamsonServer` on 127.0.0.1, and the menu-bar app only starts them, notifies and opens the browser. See [the web design](superpowers/specs/2026-11-26-damson-web-design.md). Sections below about SwiftUI, voice and the task system are historical.
+
 Status: v0.4. Implemented in this repository; see README.md for the milestone status table · Target: macOS 14+ · Language: Swift 5.10+/SwiftUI · First provider: Anthropic Claude
 
 ## 1. Goals and constraints

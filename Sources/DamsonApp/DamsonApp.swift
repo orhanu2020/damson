@@ -10,7 +10,7 @@ struct DamsonApp: App {
         MenuBarExtra {
             MenuBarContent(model: model)
         } label: {
-            MenuBarLabel(status: model.voiceStatus)
+            MenuBarLabel(model: model)
         }
     }
 }

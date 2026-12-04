@@ -53,14 +53,13 @@ extension DamsonService {
     }
 
     /// Sends one message to a person and streams their reply (and any tool use) into their chat.
-    public func chat(with personID: String, text: String, images: [Data] = [], viaVoice: Bool = false) async {
+    public func chat(with personID: String, text: String, images: [Data] = []) async {
         guard let person = company.allPeople.first(where: { $0.id == personID }) else { return }
         let id = person.id
-        upsertChat(id, ChatMessage(kind: .user, text: text, viaVoice: viaVoice, images: images))
+        upsertChat(id, ChatMessage(kind: .user, text: text, images: images))
         personResponding.insert(id)
         personStatus[id] = .working
         let currentReply = Locked<String?>(nil)   // the assistant bubble currently being filled
-        let onSentence = self.onReplySentence
 
         _ = await engine.chat(with: person, company: company, text: text, images: images, onSentence: { [weak self] sentence in
             Task { @MainActor in
@@ -70,12 +69,11 @@ extension DamsonService {
                     m.text += (m.text.isEmpty ? "" : " ") + sentence
                     self.upsertChat(id, m)
                 } else {
-                    let m = ChatMessage(kind: .assistant, text: sentence, viaVoice: viaVoice)
+                    let m = ChatMessage(kind: .assistant, text: sentence)
                     currentReply.withLock { $0 = m.id }
                     self.upsertChat(id, m)
                 }
             }
-            onSentence?(sentence)
         }, onTool: { [weak self] summary in
             currentReply.withLock { $0 = nil }
             Task { @MainActor in self?.upsertChat(id, ChatMessage(kind: .tool, text: summary)) }
@@ -94,13 +92,13 @@ extension DamsonService {
 
     /// Picks the people (or teams) named in the command and lets their agents answer.
     /// With one person selected (their chat open), everything goes to them as a chat. Not handled when nobody is addressed.
-    public func runCommand(_ text: String, images: [Data] = [], selection: [String], viaVoice: Bool = false) async -> CommandResult {
+    public func runCommand(_ text: String, images: [Data] = [], selection: [String]) async -> CommandResult {
         // A waiting tool approval is answered by the user's own words, never by a model.
         if engine.resolveApprovalByWords(text) != nil { return CommandResult(handled: true, selection: selection) }
         let open = selection.count == 1 ? company.allPeople.first { $0.id == selection[0] } : nil
         // Chat open: words go to that person, unless the user asks to select someone else.
         if let open, !Self.wantsSelection(text) {
-            await chat(with: open.id, text: text, images: images, viaVoice: viaVoice)
+            await chat(with: open.id, text: text, images: images)
             return CommandResult(handled: true, selection: selection)
         }
         let command: CompanyCommand
@@ -114,12 +112,11 @@ extension DamsonService {
         let picked = command.people.map { $0.id }
         // Just picking someone ("Select Ayşe") opens their chat without sending anything.
         if Self.wantsSelection(text) {
-            if command.people.count == 1 { onReplySentence?("Yes?") }
             return CommandResult(handled: true, selection: picked)
         }
         // A single person addressed by name starts a chat with them.
         if command.people.count == 1, let only = command.people.first {
-            await chat(with: only.id, text: text, images: images, viaVoice: viaVoice)
+            await chat(with: only.id, text: text, images: images)
             return CommandResult(handled: true, selection: picked)
         }
         DebugLog.write("company command: '\(text)' -> \(command.people.map { $0.name })")
@@ -135,7 +132,6 @@ extension DamsonService {
             return collected
         }
         for (id, reply) in replies { personStatus[id] = .replied(reply) }
-        if let first = replies.first?.1 { onReplySentence?(first) }
 
         // The speech bubbles fade after a few seconds.
         Task { @MainActor in

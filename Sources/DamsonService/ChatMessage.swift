@@ -7,16 +7,13 @@ public struct ChatMessage: Identifiable, Equatable, Codable, Sendable {
     public var kind: Kind
     public var text: String
     public var date: Date
-    public var viaVoice: Bool
     /// Pictures attached to the message (PNG data). Encoded as base64 strings.
     public var images: [Data]
-    /// True while the user is still speaking and the text is a live, unfinished transcript.
-    public var isLive: Bool
 
     public init(id: String = UUID().uuidString, kind: Kind, text: String, date: Date = Date(),
-                viaVoice: Bool = false, images: [Data] = [], isLive: Bool = false) {
+                images: [Data] = []) {
         self.id = id; self.kind = kind; self.text = text; self.date = date
-        self.viaVoice = viaVoice; self.images = images; self.isLive = isLive
+        self.images = images
     }
 }
 

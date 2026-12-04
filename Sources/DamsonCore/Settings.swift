@@ -26,21 +26,7 @@ public struct DamsonSettings: Codable, Equatable, Sendable {
     // Notifications
     public var soundsEnabled: Bool = true
     public var soundOnNeedsInput: Bool = true
-    public var speakNeedsInput: Bool = true
 
-    // Voice
-    public var voiceOutputEnabled: Bool = true
-    public var listeningAtLaunch: Bool = false
-    public var idleTimeoutSeconds: Double = 20
-    public var bargeInEnabled: Bool = true
-    public var speechLocale: String = "en-US"
-    public var voiceIdentifier: String = ""
-    public var speechRate: Double = 0.5
-    public var endSilenceSeconds: Double = 0.8
-    public var allowServerSpeechRecognition: Bool = false
-    public var debugLogPath: String = ""
-    public var echoCancellation: Bool = true
-    public var microphoneUID: String = ""
 
     // Trust and workspace
     public var trustLevel: TrustLevel = .ask
@@ -65,9 +51,7 @@ public struct DamsonSettings: Codable, Equatable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case routing, verbosity, style
-        case soundsEnabled, soundOnNeedsInput, speakNeedsInput
-        case voiceOutputEnabled, listeningAtLaunch, idleTimeoutSeconds, bargeInEnabled, speechLocale, voiceIdentifier, speechRate, endSilenceSeconds
-        case allowServerSpeechRecognition, debugLogPath, echoCancellation, microphoneUID
+        case soundsEnabled, soundOnNeedsInput
         case ollamaURL, trustLevel, workspacePath, webPort
     }
 
@@ -79,19 +63,6 @@ public struct DamsonSettings: Codable, Equatable, Sendable {
         if let v = try c.decodeIfPresent(AssistantStyle.self, forKey: .style) { style = v }
         if let v = try c.decodeIfPresent(Bool.self, forKey: .soundsEnabled) { soundsEnabled = v }
         if let v = try c.decodeIfPresent(Bool.self, forKey: .soundOnNeedsInput) { soundOnNeedsInput = v }
-        if let v = try c.decodeIfPresent(Bool.self, forKey: .speakNeedsInput) { speakNeedsInput = v }
-        if let v = try c.decodeIfPresent(Bool.self, forKey: .voiceOutputEnabled) { voiceOutputEnabled = v }
-        if let v = try c.decodeIfPresent(Bool.self, forKey: .listeningAtLaunch) { listeningAtLaunch = v }
-        if let v = try c.decodeIfPresent(Double.self, forKey: .idleTimeoutSeconds) { idleTimeoutSeconds = v }
-        if let v = try c.decodeIfPresent(Bool.self, forKey: .bargeInEnabled) { bargeInEnabled = v }
-        if let v = try c.decodeIfPresent(String.self, forKey: .speechLocale) { speechLocale = v }
-        if let v = try c.decodeIfPresent(String.self, forKey: .voiceIdentifier) { voiceIdentifier = v }
-        if let v = try c.decodeIfPresent(Double.self, forKey: .speechRate) { speechRate = v }
-        if let v = try c.decodeIfPresent(Double.self, forKey: .endSilenceSeconds) { endSilenceSeconds = v }
-        if let v = try c.decodeIfPresent(Bool.self, forKey: .allowServerSpeechRecognition) { allowServerSpeechRecognition = v }
-        if let v = try c.decodeIfPresent(String.self, forKey: .debugLogPath) { debugLogPath = v }
-        if let v = try c.decodeIfPresent(Bool.self, forKey: .echoCancellation) { echoCancellation = v }
-        if let v = try c.decodeIfPresent(String.self, forKey: .microphoneUID) { microphoneUID = v }
         if let v = try c.decodeIfPresent(String.self, forKey: .ollamaURL) { ollamaURL = v }
         if let v = try c.decodeIfPresent(TrustLevel.self, forKey: .trustLevel) { trustLevel = v }
         if let v = try c.decodeIfPresent(String.self, forKey: .workspacePath) { workspacePath = v }

@@ -6,7 +6,7 @@ const project = (id: string, name = id): Project => ({
   id, name, brief: '', folder: '/tmp/' + id, createdAt: '', steps: [], edges: [], environments: [], notes: [],
   mode: 'auto', running: false, finished: false, examples: [], links: [], missingRoles: [], stepInfo: {}, order: [], environmentSummaries: {},
 })
-const msg = (id: string, text: string): ChatMessage => ({ id, kind: 'assistant', text, date: '', viaVoice: false, images: [], isLive: false })
+const msg = (id: string, text: string): ChatMessage => ({ id, kind: 'assistant', text, date: '', images: [] })
 const base = (): State => ({
   projects: [project('a')], projectLogs: {}, running: [], company: { name: 'C', teams: [], capabilities: {} }, personStatus: {},
   personChats: {}, personResponding: [], approvals: [], settings: {} as State['settings'], skills: [], notice: '',

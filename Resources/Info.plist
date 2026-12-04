@@ -26,9 +26,5 @@
     <true/>
     <key>NSAppleEventsUsageDescription</key>
     <string>Damson types and runs commands in Terminal when you ask it to, so you can watch what it does.</string>
-    <key>NSMicrophoneUsageDescription</key>
-    <string>Damson listens for "Hey Damson" and talks with you by voice. Audio is processed on your Mac.</string>
-    <key>NSSpeechRecognitionUsageDescription</key>
-    <string>Damson turns your speech into text on your Mac so it can understand your requests.</string>
 </dict>
 </plist>

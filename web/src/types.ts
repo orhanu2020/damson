@@ -101,9 +101,7 @@ export interface ChatMessage {
   kind: 'user' | 'assistant' | 'system' | 'tool'
   text: string
   date: string
-  viaVoice: boolean
   images: string[]
-  isLive: boolean
 }
 
 export interface ApprovalRequest { id: string; taskID: string; subtaskID: string; tool: string; summary: string; createdAt: string }
