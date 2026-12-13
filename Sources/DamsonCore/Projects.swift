@@ -527,6 +527,15 @@ public struct Project: Codable, Identifiable, Equatable, Sendable {
     public var notes: [FlowNote] = []
     /// How agents may work here (permissions).
     public var mode: ProjectMode = .auto
+    /// The backlog (array order is backlog order), the sprints so far and what the team is doing.
+    public var tasks: [BacklogTask] = []
+    public var sprints: [Sprint] = []
+    public var sprintSize: Int = 3
+    public var team: TeamState = .notStarted
+    public var kickoffDone: [KickoffPart] = []
+    public var nextTaskNumber: Int = 1
+    /// Why the team is paused ("" when not paused).
+    public var pauseReason: String = ""
 
     public init(id: String = UUID().uuidString, name: String, brief: String, folder: String) {
         self.id = id
@@ -539,7 +548,8 @@ public struct Project: Codable, Identifiable, Equatable, Sendable {
         self.edges = ProjectFlow.chain(steps)
     }
 
-    enum CodingKeys: String, CodingKey { case id, name, brief, folder, createdAt, steps, edges, environments, teamIDs, agentIDs, notes, mode }
+    enum CodingKeys: String, CodingKey { case id, name, brief, folder, createdAt, steps, edges, environments, teamIDs, agentIDs, notes, mode
+        case tasks, sprints, sprintSize, team, kickoffDone, nextTaskNumber, pauseReason }
 
     /// Older projects get the standard process (not started) or, if they have steps but no layout, the steps in a chain.
     public init(from decoder: Decoder) throws {
@@ -558,6 +568,13 @@ public struct Project: Codable, Identifiable, Equatable, Sendable {
         agentIDs = try c.decodeIfPresent([String].self, forKey: .agentIDs) ?? []
         notes = try c.decodeIfPresent([FlowNote].self, forKey: .notes) ?? []
         mode = try c.decodeIfPresent(ProjectMode.self, forKey: .mode) ?? .auto
+        tasks = try c.decodeIfPresent([BacklogTask].self, forKey: .tasks) ?? []
+        sprints = try c.decodeIfPresent([Sprint].self, forKey: .sprints) ?? []
+        sprintSize = try c.decodeIfPresent(Int.self, forKey: .sprintSize) ?? 3
+        team = try c.decodeIfPresent(TeamState.self, forKey: .team) ?? .notStarted
+        kickoffDone = try c.decodeIfPresent([KickoffPart].self, forKey: .kickoffDone) ?? []
+        nextTaskNumber = try c.decodeIfPresent(Int.self, forKey: .nextTaskNumber) ?? 1
+        pauseReason = try c.decodeIfPresent(String.self, forKey: .pauseReason) ?? ""
     }
 
     public var folderURL: URL { URL(fileURLWithPath: folder) }
