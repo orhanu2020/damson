@@ -3,14 +3,14 @@ import { api } from '../../api'
 import { act, useStore } from '../../store'
 import { Icon } from '../../components/Icon'
 import { usePictureInput, type Picture } from '../../components/PictureInput'
-import type { ChatMessage, Person, PersonStatus, Team } from '../../types'
+import type { ChatMessage, Person, PersonStatus } from '../../types'
+import { FloorPlan } from './FloorPlan'
 import './office.css'
 
 const initials = (name: string) => name.split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase()
-const reply = (s?: PersonStatus) => (s && 'replied' in s ? s.replied._0 : undefined)
 const working = (s?: PersonStatus) => !!s && 'working' in s
 
-/** The office: a room per team, a desk per agent. Click someone to chat; shift-click or a team name for several. */
+/** The office: a room per capability, two per row; people work, walk, get water and chat. Click someone to chat; shift-click or a room's name for several. */
 export function Office() {
   const state = useStore(s => s.state)!
   const [selected, setSelected] = useState<string[]>([])
@@ -20,47 +20,24 @@ export function Office() {
 
   const toggle = (id: string, add: boolean) =>
     setSelected(sel => add ? (sel.includes(id) ? sel.filter(x => x !== id) : [...sel, id]) : (sel.length === 1 && sel[0] === id ? [] : [id]))
-  const toggleTeam = (t: Team) => {
-    const ids = t.members.map(m => m.id)
-    setSelected(sel => ids.every(id => sel.includes(id)) ? sel.filter(id => !ids.includes(id)) : [...new Set([...sel, ...ids])])
-  }
 
   return (
     <div className="office">
       <div className="floor">
         <div className="row" style={{ padding: '18px 22px 0' }}>
           <h1 className="grow">{state.company.name}</h1>
+          <span className="muted small">Click someone to chat · shift-click or a room name for several</span>
           {selected.length > 0 && <><span className="muted small">{selected.length} selected</span>
             <button className="btn small" onClick={() => setSelected([])}>Clear selection</button></>}
         </div>
-        <div className="rooms">
-          {state.company.teams.map(t => (
-            <div key={t.id} className="room">
-              <button className="room-name" onClick={() => toggleTeam(t)} title="Select the whole team">{t.name} <span className="muted tiny">{t.members.length}</span></button>
-              <div className="desks">
-                {t.members.map(m => (
-                  <Desk key={m.id} person={m} selected={selected.includes(m.id)} status={state.personStatus[m.id]}
-                        onClick={e => toggle(m.id, e.shiftKey || e.metaKey)} />))}
-                {t.members.length === 0 && <div className="muted small">No one yet.</div>}
-              </div>
-            </div>))}
+        <div className="rooms-scroll">
+          <FloorPlan company={state.company} status={state.personStatus} selected={selected}
+                     onSelect={toggle} onSelectRoom={ids => setSelected(sel => ids.length && ids.every(id => sel.includes(id)) ? sel.filter(id => !ids.includes(id)) : [...new Set([...sel, ...ids])])} />
         </div>
         <CommandBar selection={selected} chatWith={chatWith} onSelection={setSelected} />
       </div>
       {chatWith && <ChatPanel person={chatWith} onClose={() => setSelected([])} />}
     </div>
-  )
-}
-
-function Desk({ person, selected, status, onClick }: { person: Person; selected: boolean; status?: PersonStatus; onClick: (e: React.MouseEvent) => void }) {
-  const said = reply(status)
-  return (
-    <button className={`desk${selected ? ' selected' : ''}${working(status) ? ' working' : ''}`} onClick={onClick} title={`${person.name} · ${person.role}`}>
-      {said && <div className="bubble">{said}</div>}
-      <div className="avatar">{initials(person.name)}</div>
-      <div className="desk-name">{person.name}</div>
-      <div className="desk-role">{working(status) ? 'Working…' : person.role}</div>
-    </button>
   )
 }
 

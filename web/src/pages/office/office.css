@@ -1,6 +1,7 @@
 .office { display: grid; grid-template-columns: 1fr auto; height: 100%; min-height: 0; }
 .floor { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
-.rooms { flex: 1; overflow: auto; padding: 16px 22px; display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 16px; align-content: start; }
+.rooms-scroll { flex: 1; overflow: auto; padding: 14px 22px; min-height: 0; }
+.rooms-scroll .floorplan { max-width: 1180px; min-width: 640px; margin: 0 auto; border-radius: 14px; box-shadow: var(--shadow); }
 .room { border: 1px solid var(--stroke); border-radius: 14px; background: var(--chip); padding: 12px; background-image: radial-gradient(color-mix(in srgb, var(--stroke) 60%, transparent) 1px, transparent 1px); background-size: 14px 14px; }
 .room-name { border: 0; background: none; cursor: pointer; font-weight: 650; padding: 2px 4px 10px; font-size: 14px; }
 .desks { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 10px; }
