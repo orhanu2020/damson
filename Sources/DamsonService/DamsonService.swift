@@ -57,6 +57,8 @@ public final class DamsonService: ObservableObject {
     var background: [Task<Void, Never>] = []
 
     var projectTasks: [String: Task<Void, Never>] = [:]
+    /// Tests only: plays the agents instead of the engine.
+    public var agentRunner: AgentRunner?
     var reloadingProjects = false
     var projectsStamp: Date?
 
