@@ -11,6 +11,7 @@ const paths: Record<string, string> = {
   folder: 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z',
   play: 'M6 4l14 8-14 8z',
   stop: 'M6 6h12v12H6z',
+  pause: 'M7 5h3v14H7zM14 5h3v14h-3z',
   refresh: 'M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5',
   image: 'M3 5h18v14H3zM3 16l5-5 5 5M14 14l2-2 5 5M15 9h.01',
   send: 'M5 12h14M13 6l6 6-6 6',
