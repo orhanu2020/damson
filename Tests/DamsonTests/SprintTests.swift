@@ -138,4 +138,94 @@ final class SprintTests: XCTestCase {
         XCTAssertEqual(obj["description"] as? String, "about A")
         XCTAssertNil(obj["details"])
     }
+
+    // MARK: Task 2: result, board, migration
+
+    func set(_ p: inout Project, _ id: String, _ status: StepStatus, bad: Bool = false) {
+        guard let i = p.steps.firstIndex(where: { $0.id == id }) else { return XCTFail("no step \(id)") }
+        p.steps[i].status = status; p.steps[i].badVerdict = bad
+    }
+
+    func testColumnsFollowTheDrawing() {
+        var p = project()
+        XCTAssertEqual(p.sprintColumn, .todo)
+        set(&p, "build", .running)
+        XCTAssertEqual(p.sprintColumn, .inProgress)
+        set(&p, "build", .done); set(&p, "deploy-qa", .running)
+        XCTAssertEqual(p.sprintColumn, .testing)
+        set(&p, "deploy-qa", .done); set(&p, "approval-uat", .waiting); set(&p, "review", .running)
+        XCTAssertEqual(p.sprintColumn, .testing)
+        set(&p, "approval-uat", .pending); set(&p, "review", .pending); set(&p, "deploy-qa", .pending)
+        XCTAssertEqual(p.sprintColumn, .inProgress, "between steps: the furthest done step")
+    }
+
+    func testCustomTaskTakesPredecessorColumn() {
+        var p = project()
+        var linked = FlowStep(kind: .task, id: "t1"); linked.name = "Linked"
+        let loose = FlowStep(kind: .task, id: "t2")
+        p.steps += [linked, loose]
+        p.edges.append(FlowEdge(from: "test-qa", to: "t1"))
+        XCTAssertEqual(p.column(of: p.step("t1")!), .testing)
+        XCTAssertEqual(p.column(of: p.step("t2")!), .inProgress)
+    }
+
+    func testBoardPlacesEveryTask() {
+        var p = project()
+        for t in ["A", "B", "C", "D", "E"] { p.addTask(title: t, details: "") }
+        p.sprintSize = 2
+        p.startSprint()
+        set(&p, "build", .running)
+        let b = p.board
+        XCTAssertEqual(Set(b.keys), Set(BoardColumn.allCases))
+        XCTAssertEqual(b[.backlog], ["T-003", "T-004", "T-005"])
+        XCTAssertEqual(b[.inProgress], ["T-001", "T-002"])
+        XCTAssertEqual(b[.done], [])
+        XCTAssertEqual(b[.todo], [])
+        XCTAssertEqual(b[.testing], [])
+    }
+
+    func testBoardDoneNewestSprintFirst() {
+        var p = project()
+        for t in ["A", "B"] { p.addTask(title: t, details: "") }
+        p.sprintSize = 1
+        p.startSprint(); p.endSprint(.done, reason: "")
+        p.startSprint(); p.endSprint(.done, reason: "")
+        XCTAssertEqual(p.board[.done], ["T-002", "T-001"])
+    }
+
+    func testOutcomeReturnedOnBadReviewTestTaskOrRejectedGate() {
+        func finished() -> Project {
+            var p = project()
+            p.steps.append(FlowStep(kind: .task, id: "t1"))
+            for i in p.steps.indices { p.steps[i].status = .done }
+            return p
+        }
+        XCTAssertEqual(finished().sprintOutcome, .done)
+        for (id, status) in [("review", StepStatus.done), ("test-qa", .done), ("t1", .done)] {
+            var p = finished(); set(&p, id, status, bad: true)
+            XCTAssertEqual(p.sprintOutcome, .returned, id)
+            XCTAssertEqual(p.qualityReport, p.step(id)?.outputFile)
+        }
+        var rejected = finished(); set(&rejected, "approval-qa", .rejected)
+        XCTAssertEqual(rejected.sprintOutcome, .returned)
+        var deploy = finished(); set(&deploy, "deploy-qa", .done, bad: false)
+        XCTAssertEqual(deploy.sprintOutcome, .done)
+    }
+
+    func testMigrationMakesSprintZero() {
+        var p = project()
+        set(&p, "requirements", .done)
+        p.migrateToSprints(analysisFileExists: false)
+        XCTAssertEqual(p.team, .idle)
+        XCTAssertEqual(p.sprints.first?.number, 0)
+        XCTAssertEqual(p.sprints.first?.result, .done)
+        XCTAssertEqual(p.kickoffDone.count, 2)
+        var fresh = project()
+        fresh.migrateToSprints(analysisFileExists: false)
+        XCTAssertEqual(fresh.team, .notStarted)
+        XCTAssertTrue(fresh.sprints.isEmpty)
+        var byFile = project()
+        byFile.migrateToSprints(analysisFileExists: true)
+        XCTAssertEqual(byFile.team, .idle)
+    }
 }

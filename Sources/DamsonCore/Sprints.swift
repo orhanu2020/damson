@@ -181,3 +181,76 @@ extension Project {
         return last.taskIDs.compactMap { task($0) }.filter { $0.state == .backlog && $0.returnedCount >= 2 }
     }
 }
+
+// MARK: - Board and sprint result
+
+extension StepKind {
+    /// The board column the sprint's cards are in while this step runs (nil: custom task, see `Project.column(of:)`).
+    public var boardColumn: BoardColumn? {
+        switch self {
+        case .requirements, .design, .build, .review: return .inProgress
+        case .approval, .provision, .deploy, .test: return .testing
+        case .task: return nil
+        }
+    }
+}
+
+extension BoardColumn {
+    var rank: Int { BoardColumn.allCases.firstIndex(of: self) ?? 0 }
+}
+
+extension Project {
+    /// The column of a step. A custom task takes the column of the closest step it is connected from.
+    public func column(of step: FlowStep) -> BoardColumn {
+        var seen: Set<String> = [step.id]
+        var queue = [step.id]
+        while !queue.isEmpty {
+            let id = queue.removeFirst()
+            if let s = self.step(id), let c = s.kind.boardColumn { return c }
+            for e in edges where !e.loop && e.to == id && seen.insert(e.from).inserted { queue.append(e.from) }
+        }
+        return .inProgress
+    }
+
+    /// Steps that are running or waiting for the user.
+    public var activeSteps: [FlowStep] { steps.filter { $0.status == .running || $0.status == .waiting } }
+
+    /// Where the open sprint's cards are: the furthest column of the active steps, else of the done steps, else To do.
+    public var sprintColumn: BoardColumn {
+        let from = activeSteps.isEmpty ? steps.filter { $0.status == .done } : activeSteps
+        return from.map { column(of: $0) }.max { $0.rank < $1.rank } ?? .todo
+    }
+
+    /// Task ids per board column (every column present). Done: newest sprint first.
+    public var board: [BoardColumn: [String]] {
+        var b = Dictionary(uniqueKeysWithValues: BoardColumn.allCases.map { ($0, [String]()) })
+        b[.backlog] = backlog.map(\.id)
+        if let s = currentSprint { b[sprintColumn] = s.taskIDs }
+        let done = tasks.enumerated().filter { $0.element.state == .done }
+            .sorted { ($0.element.sprint ?? 0, -$0.offset) > ($1.element.sprint ?? 0, -$1.offset) }
+        b[.done] = done.map(\.element.id)
+        return b
+    }
+
+    private var badSteps: [FlowStep] {
+        steps.filter { [.review, .test, .task].contains($0.kind) && $0.status == .done && $0.badVerdict }
+    }
+
+    /// Returned when a review, test or custom-task report said FAIL or a gate was rejected; done otherwise.
+    public var sprintOutcome: SprintResult {
+        !badSteps.isEmpty || steps.contains { $0.kind == .approval && $0.status == .rejected } ? .returned : .done
+    }
+
+    /// The report that made the sprint come back, if a report did.
+    public var qualityReport: String? { badSteps.first?.outputFile }
+
+    /// Older projects: one that already ran (or has its analysis) counts as kicked off, its run as sprint 0.
+    public mutating func migrateToSprints(analysisFileExists: Bool) {
+        guard team == .notStarted, sprints.isEmpty else { return }
+        let ran = steps.contains { $0.kind == .requirements && $0.status == .done }
+        guard ran || analysisFileExists else { return }
+        team = .idle
+        kickoffDone = KickoffPart.allCases
+        sprints = [Sprint(number: 0, taskIDs: [], result: .done, reason: "Earlier run", startedAt: createdAt, endedAt: createdAt)]
+    }
+}
