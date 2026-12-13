@@ -378,19 +378,27 @@ extension DamsonService {
         if gateWarning(p, index: i) != nil && !anyway { return }
         updateStep(projectID, stepID) { $0.status = .done; $0.note = note }
         log(projectID, "✓ \(p.steps[i].title): approved\(note.isEmpty ? "" : " (\(note))").")
-        startProject(projectID)
+        // While paused the approval is recorded; the sprint carries on after Resume.
+        if project(projectID)?.team != .paused { startProject(projectID) }
     }
 
     public func rejectGate(_ projectID: String, _ stepID: String, note: String = "") {
         guard let p = projects.first(where: { $0.id == projectID }), let step = p.steps.first(where: { $0.id == stepID }) else { return }
         updateStep(projectID, stepID) { $0.status = .rejected; $0.note = note }
-        log(projectID, "✗ \(step.title): rejected\(note.isEmpty ? "" : " (\(note))"). The flow stops here.")
+        log(projectID, "✗ \(step.title): rejected\(note.isEmpty ? "" : " (\(note))").")
+        // Rejecting ends the sprint: its tasks go back to the top of the backlog with your note.
+        guard project(projectID)?.currentSprint != nil else { return }
+        finishSprint(projectID, .returned, reason: "Rejected at \(step.title)" + (note.isEmpty ? "" : ": \(note)"))
+        if let stuck = project(projectID)?.stuckTasks, !stuck.isEmpty {
+            pauseTeam(projectID, reason: Self.stuckReason(stuck))
+        } else if project(projectID)?.team != .paused {
+            startProject(projectID)
+        }
     }
 
     /// Puts a rejected gate back to waiting.
-    public func reopenGate(_ projectID: String, _ stepID: String) {
-        updateStep(projectID, stepID) { $0.status = .waiting; $0.note = "" }
-    }
+    /// Rejecting a gate ends the sprint, so there is nothing to reopen any more.
+    public func reopenGate(_ projectID: String, _ stepID: String) {}
 
     /// Why a gate should not simply be approved: the report before it says FAIL.
     public func gateWarning(_ project: Project, index: Int) -> String? {

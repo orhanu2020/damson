@@ -18,6 +18,10 @@ extension DamsonService {
 
     static let stoppedByYou = "Stopped by you."
 
+    static func stuckReason(_ stuck: [BacklogTask]) -> String {
+        "\(stuck.map(\.id).joined(separator: ", ")) came back twice. Change it, delete it or press Resume to try once more."
+    }
+
     // MARK: The team loop
 
     /// Kickoff once, then sprint after sprint until the backlog is empty, the team is paused or something waits for the user.
@@ -42,8 +46,7 @@ extension DamsonService {
                 .flatMap { archived.contains($0) ? $0 : nil } ?? ""
             finishSprint(id, result, reason: reason)
             if result == .returned, let stuck = project(id)?.stuckTasks, !stuck.isEmpty {
-                let ids = stuck.map(\.id).joined(separator: ", ")
-                pauseTeam(id, reason: "\(ids) came back twice. Change it, delete it or press Resume to try once more.")
+                pauseTeam(id, reason: Self.stuckReason(stuck))
                 return
             }
         }
@@ -193,6 +196,38 @@ extension DamsonService {
         let sprint = ProjectFlow.sprintMarkdown(p)
         if !sprint.isEmpty {
             try? sprint.write(to: p.folderURL.appendingPathComponent(ProjectFlow.sprintFile), atomically: true, encoding: .utf8)
+        }
+    }
+}
+
+// MARK: - Pause, resume, relaunch
+
+extension DamsonService {
+    static let pausedByYou = "Paused by you."
+    static let restartedReason = "Damson was restarted while this project was running."
+
+    /// The team finishes the step it is on, then stops.
+    public func pauseProject(_ id: String) {
+        guard let p = project(id), p.team == .running || p.team == .kickoff else { return }
+        pauseTeam(id, reason: Self.pausedByYou)
+    }
+
+    /// Carries on where the team stopped (the kickoff, the open sprint, or the next sprint).
+    public func resumeProject(_ id: String) {
+        startProject(id)
+    }
+
+    /// After a launch: nothing runs by itself. Projects that were running come back paused; older projects get sprints.
+    func prepareProjectsAfterLaunch() {
+        for p in projects {
+            let analysis = FileManager.default.fileExists(atPath: p.folderURL.appendingPathComponent("handoff/01-analysis-and-requirements.md").path)
+            update(p.id) { q in
+                q.migrateToSprints(analysisFileExists: analysis)
+                guard q.team == .running || q.team == .kickoff else { return }
+                q.team = .paused
+                q.pauseReason = Self.restartedReason
+                for i in q.steps.indices where q.steps[i].status == .running { q.steps[i].status = .pending }
+            }
         }
     }
 }

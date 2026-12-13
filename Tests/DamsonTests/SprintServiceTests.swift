@@ -1,6 +1,7 @@
 import XCTest
 @testable import DamsonCore
 @testable import DamsonService
+@testable import DamsonStore
 
 /// Plays every agent: writes the files a step or kickoff part must leave behind.
 @MainActor
@@ -154,5 +155,96 @@ final class SprintServiceTests: XCTestCase {
         XCTAssertEqual(p.team, .paused)
         XCTAssertEqual(p.step("deploy-qa")?.status, .failed)
         XCTAssertNotNil(p.currentSprint)
+    }
+
+    // MARK: Task 5: pause, resume, gates, relaunch
+
+    func testPauseFinishesCurrentStepThenStops() async throws {
+        let (service, _) = try makeService()
+        let team = FakeTeam()
+        team.backlog = #"[{"title":"A"}]"#
+        let id = sprintProject(service, team: team)
+        team.during = { stage in if stage == "build" { service.pauseProject(id) } }
+        service.startProject(id)
+        await run(service, id)
+        var p = project(service, id)
+        XCTAssertEqual(p.step("build")?.status, .done)
+        XCTAssertEqual(p.step("review")?.status, .pending)
+        XCTAssertEqual(p.team, .paused)
+        XCTAssertEqual(p.pauseReason, "Paused by you.")
+        team.during = nil
+        service.resumeProject(id)
+        await run(service, id)
+        p = project(service, id)
+        XCTAssertEqual(p.sprints.map(\.result), [.done])
+        XCTAssertEqual(p.team, .idle)
+        XCTAssertEqual(p.pauseReason, "")
+        XCTAssertEqual(team.calls["build"], 1)
+    }
+
+    func testApproveWhilePausedStaysPaused() async throws {
+        let (service, _) = try makeService()
+        let team = FakeTeam()
+        let id = sprintProject(service, gates: true, team: team)
+        service.startProject(id)
+        await run(service, id)
+        XCTAssertEqual(project(service, id).step("approval-qa")?.status, .waiting)
+        XCTAssertEqual(project(service, id).team, .running)
+        service.pauseProject(id)
+        service.approveGate(id, "approval-qa")
+        let p = project(service, id)
+        XCTAssertEqual(p.step("approval-qa")?.status, .done)
+        XCTAssertFalse(service.isRunning(id))
+        XCTAssertEqual(p.team, .paused)
+    }
+
+    func testRejectReturnsSprint() async throws {
+        let (service, _) = try makeService()
+        let team = FakeTeam()
+        let id = sprintProject(service, gates: true, team: team)
+        service.startProject(id)
+        await run(service, id)
+        service.rejectGate(id, "approval-qa", note: "Use blue")
+        await run(service, id)
+        let p = project(service, id)
+        XCTAssertEqual(p.sprints.first?.result, .returned)
+        XCTAssertTrue(p.sprints.first?.reason.contains("Use blue") == true)
+        XCTAssertEqual(p.sprints.count, 2)
+        XCTAssertEqual(p.sprints.last?.taskIDs, p.sprints.first?.taskIDs)
+        XCTAssertEqual(p.step("approval-qa")?.status, .waiting, "sprint 2 waits at the same gate")
+    }
+
+    func service(in dir: URL) throws -> DamsonService {
+        var settings = DamsonSettings()
+        settings.workspacePath = dir.appendingPathComponent("work").path
+        return DamsonService(engine: DamsonEngine(store: try DamsonStore.inMemory(), settings: settings), settings: settings,
+                             projectsFile: dir.appendingPathComponent("projects.json"),
+                             companyFile: dir.appendingPathComponent("company.json"), saveSettings: { _ in })
+    }
+
+    func testRelaunchPausesRunningProjects() throws {
+        let (first, dir) = try makeService()
+        let p = first.createProject(name: "R", brief: "b")
+        first.update(p.id) { q in
+            q.team = .running
+            q.addTask(title: "A", details: ""); q.startSprint()
+            q.steps[2].status = .running
+        }
+        let again = try service(in: dir)
+        let q = again.projects.first { $0.id == p.id }!
+        XCTAssertEqual(q.team, .paused)
+        XCTAssertEqual(q.pauseReason, "Damson was restarted while this project was running.")
+        XCTAssertEqual(q.steps[2].status, .pending)
+        XCTAssertFalse(again.isRunning(p.id))
+    }
+
+    func testRelaunchMigratesOldProject() throws {
+        let (first, dir) = try makeService()
+        let p = first.createProject(name: "Old", brief: "b")
+        first.update(p.id) { q in q.steps[0].status = .done }
+        let again = try service(in: dir)
+        let q = again.projects.first { $0.id == p.id }!
+        XCTAssertEqual(q.team, .idle)
+        XCTAssertEqual(q.sprints.first?.number, 0)
     }
 }
