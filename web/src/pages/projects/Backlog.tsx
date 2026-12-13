@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { api } from '../../api'
 import { act } from '../../store'
 import { navigate } from '../../router'
@@ -37,13 +37,15 @@ export function ReturnedBadge({ task }: { task: BacklogTask }) {
 
 export function Backlog({ project: p }: { project: Project }) {
   const [dragging, setDragging] = useState<string | null>(null)
+  const dragged = useRef<string | null>(null) // read in drop, which can come before a re-render
   const [over, setOver] = useState<number | null>(null)
   const backlog = p.tasks.filter(t => t.state === 'backlog')
   const inSprint = p.tasks.filter(t => t.state === 'sprint')
   const done = (p.board.done ?? []).map(id => p.tasks.find(t => t.id === id)).filter((t): t is BacklogTask => !!t)
   const url = (t: BacklogTask) => `/api/projects/${p.id}/tasks/${t.id}`
   const drop = async (index: number) => {
-    const id = dragging
+    const id = dragged.current
+    dragged.current = null
     setDragging(null); setOver(null)
     if (!id) return
     const from = backlog.findIndex(t => t.id === id)
@@ -61,7 +63,7 @@ export function Backlog({ project: p }: { project: Project }) {
       <div className="card col">
         <div className="row">
           <div className="section-label grow">Backlog · {backlog.length}</div>
-          <label className="row small muted">Tasks per sprint
+          <label className="row small muted sprint-size-label">Tasks per sprint
             <input className="input sprint-size" type="number" min={1} max={10} value={p.sprintSize}
               onChange={e => { const n = Number(e.target.value); if (n >= 1 && n <= 10) act(() => api.patch(`/api/projects/${p.id}`, { sprintSize: n })) }} />
           </label>
@@ -70,7 +72,7 @@ export function Backlog({ project: p }: { project: Project }) {
         <div className="backlog-list" onDragOver={e => e.preventDefault()}>
           {backlog.map((t, i) => (
             <div key={t.id} className={`backlog-item${dragging === t.id ? ' dragging' : ''}${over === i ? ' over' : ''}`} draggable
-              onDragStart={() => setDragging(t.id)} onDragEnd={() => { setDragging(null); setOver(null) }}
+              onDragStart={() => { dragged.current = t.id; setDragging(t.id) }} onDragEnd={() => { dragged.current = null; setDragging(null); setOver(null) }}
               onDragOver={e => { e.preventDefault(); setOver(i) }} onDrop={() => drop(i)}>
               <span className="grip" title="Drag to reorder">⋮⋮</span>
               <span className="mono small muted">{t.id}</span>

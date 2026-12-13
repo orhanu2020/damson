@@ -24,3 +24,9 @@ details > summary { cursor: pointer; }
 .col-testing .board-card { border-left: 3px solid var(--warn); }
 .col-done .board-card { border-left: 3px solid var(--online); opacity: .85; }
 @media (max-width: 900px) { .board { grid-template-columns: repeat(5, 200px); } }
+.sprint-size-label { white-space: nowrap; flex: none; }
+.backlog-item .input, .backlog-item .textarea { border-color: transparent; background: transparent; padding: 2px 6px; box-shadow: none; }
+.backlog-item .textarea { min-height: 0; height: 24px; resize: none; color: var(--muted); }
+.backlog-item .textarea:focus { height: 64px; color: var(--text); }
+.backlog-item .input:focus, .backlog-item .textarea:focus { border-color: var(--stroke); background: var(--card); }
+.backlog-item .input { font-weight: 500; }
