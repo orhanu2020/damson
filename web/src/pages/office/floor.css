@@ -1,0 +1,58 @@
+.floorplan { width: 100%; height: auto; display: block; user-select: none; }
+.fp-corridor { fill: #e4e1da; }
+.fp-runner { fill: #d6d0c4; }
+.fp-floor { stroke: none; }
+.fp-wall { stroke: #6f6a62; stroke-width: 6; stroke-linecap: square; }
+.fp-window { stroke: #9cc7e4; stroke-width: 6; }
+.fp-door { fill: none; stroke: #6f6a62; stroke-width: 1.2; stroke-dasharray: 3 3; opacity: .6; }
+.fp-board { fill: #fff; stroke: #c9c4bb; }
+.fp-label { cursor: pointer; }
+.fp-label rect { fill: rgba(255,255,255,.85); stroke: rgba(0,0,0,.08); }
+.fp-label:hover rect { fill: #fff; stroke: var(--green); }
+.fp-label text { font-size: 12.5px; font-weight: 650; fill: #2b332e; }
+.fp-empty { font-size: 13px; fill: #8a8f8a; text-anchor: middle; }
+.fp-desk { fill: #c8a477; stroke: #a8865c; }
+.fp-monitor { fill: #39404a; stroke: #22262c; }
+.fp-monitor.on { fill: #7cc4f0; animation: glow 1.6s ease-in-out infinite; }
+@keyframes glow { 50% { fill: #a9dcf8; } }
+.fp-chair { fill: #4a5361; }
+.fp-led { animation: blink 2s steps(2) infinite; }
+@keyframes blink { 50% { opacity: .25; } }
+
+.fp-person { cursor: pointer; }
+.fp-shadow { fill: rgba(0,0,0,.18); }
+.fp-ring { fill: none; stroke: var(--green); stroke-width: 2.5; }
+.fp-name { font-size: 10.5px; font-weight: 600; text-anchor: middle; fill: #2b332e; paint-order: stroke; stroke: rgba(255,255,255,.85); stroke-width: 3px; }
+.fp-status { font-size: 9.5px; text-anchor: middle; fill: #2f6db3; paint-order: stroke; stroke: rgba(255,255,255,.9); stroke-width: 3px; }
+.fp-person:hover .fp-name { fill: var(--green); }
+.fp-body { animation: breathe 3.2s ease-in-out infinite; }
+@keyframes breathe { 50% { transform: translateY(-0.6px); } }
+.fp-leg, .fp-arm { transform-box: fill-box; transform-origin: 50% 0; }
+.walking .fp-body { animation: bob .36s ease-in-out infinite alternate; }
+.walking .fp-leg.l, .walking .fp-arm.r { animation: swing .36s ease-in-out infinite alternate; }
+.walking .fp-leg.r, .walking .fp-arm.l { animation: swing .36s ease-in-out infinite alternate-reverse; }
+@keyframes swing { from { transform: rotate(-24deg); } to { transform: rotate(24deg); } }
+@keyframes bob { to { transform: translateY(-1.6px); } }
+/* Sitting at the desk: legs tucked under the chair. */
+.seated .fp-leg { transform: scaleY(.55); }
+/* Typing, seen from behind: hands on the keyboard, arms bobbing in turn. */
+.typing .fp-arm { animation: type .24s ease-in-out infinite alternate; }
+.typing .fp-arm.r { animation-delay: .12s; }
+@keyframes type { from { transform: scaleY(.62) translateY(0); } to { transform: scaleY(.5) translateY(-3px); } }
+.fp-bubble rect { fill: #fff; stroke: rgba(0,0,0,.12); }
+.fp-bubble text { font-size: 11px; text-anchor: middle; fill: #2b332e; }
+.fp-bubble text.emoji { font-size: 14px; }
+.fp-bubble text.left { text-anchor: start; }
+.fp-bubble .tail { fill: #fff; }
+.fp-bubble { animation: pop .25s ease-out; }
+@keyframes pop { from { transform: translate(0,-60px) scale(.6); opacity: 0; } }
+
+@media (prefers-color-scheme: dark) {
+  .fp-corridor { fill: #2a2d2a; } .fp-runner { fill: #353833; }
+  .fp-floor { opacity: .16; } .fp-wall { stroke: #8d8f8a; }
+  .fp-label rect { fill: rgba(40,43,40,.9); stroke: rgba(255,255,255,.1); } .fp-label text { fill: #e9ece8; }
+  .fp-name { fill: #e9ece8; stroke: rgba(20,22,20,.85); } .fp-board { fill: #3a3d3a; stroke: #555; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fp-person, .fp-body, .fp-leg, .fp-arm, .fp-monitor.on, .fp-led, .fp-bubble { animation: none !important; transition: none !important; }
+}
