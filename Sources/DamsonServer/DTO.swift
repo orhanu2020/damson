@@ -96,8 +96,12 @@ public struct ProjectView: Encodable, Sendable {
     public var order: [String]
     /// A one-line description of each environment's target, by name.
     public var environmentSummaries: [String: String]
+    /// Task ids per board column (keys are BoardColumn raw values), the open sprint's number and the active step ids.
+    public var board: [String: [String]] = [:]
+    public var sprint: Int?
+    public var activeSteps: [String] = []
 
-    enum Extra: String, CodingKey { case running, finished, examples, links, missingRoles, stepInfo, order, environmentSummaries }
+    enum Extra: String, CodingKey { case running, finished, examples, links, missingRoles, stepInfo, order, environmentSummaries, board, sprint, activeSteps }
 
     public func encode(to encoder: Encoder) throws {
         try project.encode(to: encoder)
@@ -110,6 +114,9 @@ public struct ProjectView: Encodable, Sendable {
         try c.encode(stepInfo, forKey: .stepInfo)
         try c.encode(order, forKey: .order)
         try c.encode(environmentSummaries, forKey: .environmentSummaries)
+        try c.encode(board, forKey: .board)
+        try c.encode(sprint, forKey: .sprint)
+        try c.encode(activeSteps, forKey: .activeSteps)
     }
 }
 
@@ -127,7 +134,9 @@ extension DamsonService {
                            links: ProjectFlow.exampleLinks(in: p),
                            missingRoles: missingTeams(for: p).map { $0.rawValue }, stepInfo: info,
                            order: p.orderedSteps.map { $0.id },
-                           environmentSummaries: Dictionary(p.environments.map { ($0.name, $0.summary) }, uniquingKeysWith: { a, _ in a }))
+                           environmentSummaries: Dictionary(p.environments.map { ($0.name, $0.summary) }, uniquingKeysWith: { a, _ in a }),
+                           board: Dictionary(uniqueKeysWithValues: p.board.map { ($0.key.rawValue, $0.value) }),
+                           sprint: p.currentSprint?.number, activeSteps: p.activeSteps.map { $0.id })
     }
 
     func view(id: String) -> ProjectView? { projects.first { $0.id == id }.map(view) }

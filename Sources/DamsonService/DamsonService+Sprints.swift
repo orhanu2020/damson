@@ -231,3 +231,46 @@ extension DamsonService {
         }
     }
 }
+
+// MARK: - Backlog actions (allowed while the team runs)
+
+extension DamsonService {
+    /// Adds a task at the bottom of the backlog. An idle team starts the next sprint by itself. nil for an empty title.
+    @discardableResult
+    public func addTask(_ projectID: String, title: String, details: String) -> String? {
+        let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty, project(projectID) != nil else { return nil }
+        var id: String?
+        update(projectID) { id = $0.addTask(title: title, details: details.trimmingCharacters(in: .whitespacesAndNewlines)) }
+        writeBacklogFiles(projectID)
+        if project(projectID)?.team == .idle, !isRunning(projectID) { startProject(projectID) }
+        return id
+    }
+
+    public func editTask(_ projectID: String, _ taskID: String, title: String?, details: String?) -> Bool {
+        let title = title?.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let title, title.isEmpty { return false }
+        var ok = false
+        update(projectID) { ok = $0.editTask(taskID, title: title, details: details?.trimmingCharacters(in: .whitespacesAndNewlines)) }
+        if ok { writeBacklogFiles(projectID) }
+        return ok
+    }
+
+    public func moveTask(_ projectID: String, _ taskID: String, to index: Int) -> Bool {
+        var ok = false
+        update(projectID) { ok = $0.moveTask(taskID, toBacklogIndex: index) }
+        if ok { writeBacklogFiles(projectID) }
+        return ok
+    }
+
+    public func deleteTask(_ projectID: String, _ taskID: String) -> Bool {
+        var ok = false
+        update(projectID) { ok = $0.dropTask(taskID) }
+        if ok { writeBacklogFiles(projectID) }
+        return ok
+    }
+
+    public func setSprintSize(_ projectID: String, _ n: Int) {
+        update(projectID) { $0.setSprintSize(n) }
+    }
+}

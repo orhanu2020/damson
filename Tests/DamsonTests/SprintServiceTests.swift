@@ -247,4 +247,32 @@ final class SprintServiceTests: XCTestCase {
         XCTAssertEqual(q.team, .idle)
         XCTAssertEqual(q.sprints.first?.number, 0)
     }
+
+    // MARK: Task 6: backlog actions
+
+    func testAddTaskWhenIdleStartsSprint() async throws {
+        let (service, _) = try makeService()
+        let team = FakeTeam(); team.backlog = "[]"
+        let id = sprintProject(service, team: team)
+        service.startProject(id)
+        await run(service, id)
+        XCTAssertEqual(project(service, id).team, .idle)
+        let t = service.addTask(id, title: "Later", details: "")
+        XCTAssertEqual(t, "T-001")
+        XCTAssertTrue(service.isRunning(id))
+        await run(service, id)
+        XCTAssertEqual(project(service, id).task("T-001")?.state, .done)
+        XCTAssertEqual(project(service, id).team, .idle)
+    }
+
+    func testAddTaskWhilePausedDoesNotStart() async throws {
+        let (service, _) = try makeService()
+        let p = service.createProject(name: "P", brief: "b")
+        service.update(p.id) { $0.team = .paused }
+        XCTAssertNotNil(service.addTask(p.id, title: "A", details: ""))
+        XCTAssertFalse(service.isRunning(p.id))
+        XCTAssertNil(service.addTask(p.id, title: " ", details: ""))
+        let backlog = try String(contentsOf: p.folderURL.appendingPathComponent(ProjectFlow.backlogFile), encoding: .utf8)
+        XCTAssertTrue(backlog.contains("- T-001 A"))
+    }
 }

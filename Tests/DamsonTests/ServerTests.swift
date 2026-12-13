@@ -562,3 +562,54 @@ final class ProjectViewTests: XCTestCase {
         }
     }
 }
+
+// MARK: Backlog and sprints API
+
+extension ProjectAPITests {
+    func testEditingSprintTaskIs409() async throws {
+        let (server, service) = try t.makeServer()
+        let p = service.createProject(name: "Sprint", brief: "b")
+        service.update(p.id) { q in q.addTask(title: "A", details: ""); q.addTask(title: "B", details: ""); q.sprintSize = 1; q.startSprint() }
+        service.markRunningForTests(p.id)
+        try await send(server, .patch, "/api/projects/\(p.id)/tasks/T-001", json: ["title": "X"]) { res in XCTAssertEqual(res.status, .conflict) }
+        try await send(server, .delete, "/api/projects/\(p.id)/tasks/T-001") { res in XCTAssertEqual(res.status, .conflict) }
+        try await send(server, .post, "/api/projects/\(p.id)/tasks/T-001/move", json: ["index": 0]) { res in XCTAssertEqual(res.status, .conflict) }
+        try await send(server, .post, "/api/projects/\(p.id)/tasks", json: ["title": "New", "description": "d"]) { res in
+            XCTAssertEqual(res.status, .created)
+            let board = try Self.obj(res)["board"] as? [String: [String]]
+            XCTAssertEqual(board?["backlog"], ["T-002", "T-003"])
+        }
+        try await send(server, .patch, "/api/projects/\(p.id)/tasks/T-002", json: ["title": "B2", "description": "x"]) { res in XCTAssertEqual(res.status, .ok) }
+        try await send(server, .post, "/api/projects/\(p.id)/tasks/T-003/move", json: ["index": 0]) { res in XCTAssertEqual(res.status, .ok) }
+        try await send(server, .delete, "/api/projects/\(p.id)/tasks/T-002") { res in XCTAssertEqual(res.status, .ok) }
+        try await send(server, .post, "/api/projects/\(p.id)/tasks", json: ["title": "  "]) { res in XCTAssertEqual(res.status, .badRequest) }
+        try await send(server, .patch, "/api/projects/\(p.id)", json: ["sprintSize": 42]) { res in XCTAssertEqual(res.status, .ok) }
+        let q = try XCTUnwrap(service.projects.first { $0.id == p.id })
+        XCTAssertEqual(q.backlog.map(\.title), ["New"])
+        XCTAssertEqual(q.task("T-002")?.state, .dropped)
+        XCTAssertEqual(q.sprintSize, 10)
+    }
+
+    func testViewHasBoardAndSprint() throws {
+        let (_, service) = try t.makeServer()
+        let p = service.createProject(name: "View", brief: "b")
+        service.update(p.id) { q in q.addTask(title: "A", details: ""); q.startSprint() }
+        let data = try JSONEncoder().encode(service.view(id: p.id))
+        let obj = try JSONSerialization.jsonObject(with: data) as! [String: Any]
+        let board = obj["board"] as? [String: [String]]
+        XCTAssertEqual(Set(board?.keys ?? [:].keys), ["backlog", "todo", "inProgress", "testing", "done"])
+        XCTAssertEqual(board?["todo"], ["T-001"])
+        XCTAssertEqual(obj["sprint"] as? Int, 1)
+        XCTAssertEqual(obj["activeSteps"] as? [String], [])
+    }
+
+    func testPauseAndResumeRoutes() async throws {
+        let (server, service) = try t.makeServer()
+        let p = service.createProject(name: "Pause", brief: "b")
+        service.update(p.id) { $0.team = .running }
+        try await send(server, .post, "/api/projects/\(p.id)/pause") { res in XCTAssertEqual(res.status, .ok) }
+        XCTAssertEqual(service.projects.first { $0.id == p.id }?.team, .paused)
+        service.markRunningForTests(p.id)
+        try await send(server, .post, "/api/projects/\(p.id)/resume") { res in XCTAssertEqual(res.status, .conflict) }
+    }
+}
