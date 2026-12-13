@@ -275,4 +275,49 @@ final class SprintServiceTests: XCTestCase {
         let backlog = try String(contentsOf: p.folderURL.appendingPathComponent(ProjectFlow.backlogFile), encoding: .utf8)
         XCTAssertTrue(backlog.contains("- T-001 A"))
     }
+
+    // MARK: Final review fixes
+
+    func testFailedCheckWithAlwaysEdgeStopsBeforeDeploy() async throws {
+        let (service, _) = try makeService()
+        let team = FakeTeam()
+        team.backlog = #"[{"title":"A"}]"#
+        team.verdict = { stage, _ in stage == "review" ? "FAIL" : "PASS" }
+        let id = sprintProject(service, size: 1, team: team)
+        // A user-drawn drawing: review continues "always" and has no rework loop.
+        service.update(id) { q in
+            q.edges.removeAll { $0.from == "review" && $0.loop }
+            for i in q.edges.indices where q.edges[i].from == "review" { q.edges[i].condition = .always }
+        }
+        team.during = { stage in if stage == "review" && (team.calls["review"] ?? 0) > 1 { team.verdict = { _, _ in "PASS" } } }
+        service.startProject(id)
+        await run(service, id)
+        let p = project(service, id)
+        XCTAssertEqual(p.sprints.first?.result, .returned)
+        XCTAssertEqual(team.calls["deploy-qa"], 1, "only sprint 2 deploys; the failed sprint 1 stopped at the review")
+        XCTAssertEqual(team.calls["review"], 2)
+    }
+
+    func testRejectWhileAStepRunsDoesNotLeaveTeamStuck() async throws {
+        let (service, _) = try makeService()
+        let team = FakeTeam()
+        team.backlog = #"[{"title":"A"}]"#
+        let id = sprintProject(service, gates: true, size: 1, team: team)
+        var rejected = false
+        team.during = { stage in
+            guard stage == "build", !rejected else { return }
+            rejected = true
+            // A gate on another branch waits while Development runs; the user rejects it.
+            service.updateStep(id, "approval-qa") { $0.status = .waiting }
+            service.rejectGate(id, "approval-qa", note: "No")
+        }
+        service.startProject(id)
+        await run(service, id)
+        let p = project(service, id)
+        XCTAssertEqual(p.sprints.first?.result, .returned)
+        XCTAssertEqual(p.sprints.count, 2, "the team went on to the next sprint")
+        XCTAssertEqual(p.step("approval-qa")?.status, .waiting, "sprint 2 waits at the gate")
+        XCTAssertEqual(p.team, .running)
+        XCTAssertFalse(service.isRunning(id))
+    }
 }

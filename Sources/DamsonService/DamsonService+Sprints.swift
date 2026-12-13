@@ -39,7 +39,9 @@ extension DamsonService {
                 log(id, "Idle: the backlog is empty. Add tasks to continue.")
                 return
             }
-            guard await runDrawing(id) == .finished, let q = project(id), let sprint = q.currentSprint else { return }
+            let stop = await runDrawing(id)
+            if stop == .sprintEnded { continue }            // e.g. a gate was rejected while a step ran
+            guard stop == .finished || stop == .checkFailed, let q = project(id), let sprint = q.currentSprint else { return }
             let result = q.sprintOutcome
             let archived = archiveSprint(id, number: sprint.number, since: sprint.startedAt)
             let reason = q.qualityReport.map { ProjectFlow.sprintArchive(sprint.number) + "/" + ($0 as NSString).lastPathComponent }
@@ -52,13 +54,23 @@ extension DamsonService {
         }
     }
 
-    enum DrawingStop { case finished, blocked, stopped }
+    enum DrawingStop {
+        case finished
+        /// A review, test or custom check failed with no branch for it: the sprint ends here, nothing after it runs.
+        case checkFailed
+        /// The sprint that was open when the drawing started was ended meanwhile (a rejected gate).
+        case sprintEnded
+        case blocked, stopped
+    }
 
     /// Runs the drawing for the open sprint: every step whose incoming edges are decided, one after another.
     func runDrawing(_ id: String) async -> DrawingStop {
+        let opened = project(id)?.currentSprint?.number
         while true {
             if Task.isCancelled { pauseTeam(id, reason: Self.stoppedByYou); return .stopped }
-            guard let p = project(id), p.team != .paused else { return .stopped }
+            guard let p = project(id) else { return .stopped }
+            if p.currentSprint?.number != opened { return .sprintEnded }
+            if p.team == .paused { return .stopped }
             let skip = ProjectFlow.toSkip(in: p)
             if !skip.isEmpty {
                 for s in skip {
@@ -79,6 +91,11 @@ extension DamsonService {
                 if Task.isCancelled { pauseTeam(id, reason: Self.stoppedByYou) }
                 else { pauseTeam(id, reason: "\(step.title): \(project(id)?.step(step.id)?.error ?? "failed")") }
                 return .stopped
+            }
+            if let q = project(id), q.currentSprint?.number == opened, let s = q.step(step.id), s.status == .done, s.badVerdict,
+               [.review, .test, .task].contains(s.kind),
+               !q.edges.contains(where: { $0.from == s.id && !$0.loop && $0.condition == .fail }) {
+                return .checkFailed
             }
         }
     }
