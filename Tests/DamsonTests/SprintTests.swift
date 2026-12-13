@@ -228,4 +228,59 @@ final class SprintTests: XCTestCase {
         byFile.migrateToSprints(analysisFileExists: true)
         XCTAssertEqual(byFile.team, .idle)
     }
+
+    // MARK: Task 3: instructions and files
+
+    func testParseBacklogAcceptsFencedJSON() {
+        let items = ProjectFlow.parseBacklog("Here:\n```json\n[{\"title\":\"A\",\"description\":\"d\"}]\n```")
+        XCTAssertEqual(items?.map(\.title), ["A"])
+        XCTAssertEqual(items?.map(\.details), ["d"])
+    }
+
+    func testParseBacklogRejectsProse() {
+        XCTAssertNil(ProjectFlow.parseBacklog("no tasks today"))
+        XCTAssertEqual(ProjectFlow.parseBacklog("[]")?.count, 0)
+        let items = ProjectFlow.parseBacklog("[{\"title\":\" \"},{\"title\":\"B\"}]")
+        XCTAssertEqual(items?.map(\.title), ["B"])
+        XCTAssertEqual(items?.map(\.details), [""])
+    }
+
+    func testSprintBlockOnlyWhenSprintOpen() {
+        var p = project()
+        p.addTask(title: "A", details: "")
+        let build = p.step("build")!
+        XCTAssertFalse(ProjectFlow.instruction(for: build, project: p).contains("SPRINT"))
+        p.startSprint()
+        let text = ProjectFlow.instruction(for: build, project: p)
+        XCTAssertTrue(text.contains("SPRINT 1"))
+        XCTAssertTrue(text.contains("list the task ids done"))
+        XCTAssertTrue(ProjectFlow.instruction(for: p.step("requirements")!, project: p).contains("REQ-014 (T-007)"))
+        XCTAssertTrue(ProjectFlow.instruction(for: p.step("test-qa")!, project: p).contains("regression"))
+        XCTAssertEqual(ProjectFlow.instruction(for: p.step("approval-qa")!, project: p), "")
+    }
+
+    func testSprintMarkdownShowsReturnReason() {
+        var p = project()
+        p.addTask(title: "A", details: "about A")
+        p.startSprint(); p.endSprint(.returned, reason: "reports/sprints/sprint-01/qa-test-report.md")
+        p.startSprint()
+        let md = ProjectFlow.sprintMarkdown(p)
+        XCTAssertTrue(md.contains("# Sprint 2"))
+        XCTAssertTrue(md.contains("## T-001 A"))
+        XCTAssertTrue(md.contains("about A"))
+        XCTAssertTrue(md.contains("Returned before: reports/sprints/sprint-01/qa-test-report.md"))
+        let backlog = ProjectFlow.backlogMarkdown(p)
+        XCTAssertTrue(backlog.contains("## In this sprint"))
+        XCTAssertTrue(backlog.contains("- T-001 A"))
+    }
+
+    func testKickoffInstructionNamesBacklogJSON() {
+        let p = project()
+        XCTAssertTrue(ProjectFlow.kickoffInstruction(.analysis, project: p).contains("handoff/backlog.json"))
+        XCTAssertTrue(ProjectFlow.kickoffInstruction(.design, project: p).contains("handoff/02-design.md"))
+        XCTAssertEqual(ProjectFlow.kickoffOutputs(.analysis), ["handoff/01-analysis-and-requirements.md", "handoff/backlog.json"])
+        XCTAssertEqual(ProjectFlow.kickoffStep(.design).kind, .design)
+        XCTAssertEqual(ProjectFlow.kickoffStep(.analysis).id, "kickoff-analysis")
+        XCTAssertEqual(ProjectFlow.sprintArchive(3), "reports/sprints/sprint-03")
+    }
 }

@@ -953,7 +953,7 @@ public enum ProjectFlow {
 
     // MARK: Instructions
 
-    private static func header(_ project: Project) -> String {
+    static func header(_ project: Project) -> String {
         """
         You are working on the project "\(project.name)". Your working directory is the project folder; use relative paths.
         Folders: handoff/ (analysis and requirements, design, build notice), app/ (application source), tests/ (automated tests), environments/ (one file per environment: how it is provisioned and reached), deploy/ (one deploy notice per environment), reports/ (review and test reports, release report).
@@ -989,6 +989,7 @@ public enum ProjectFlow {
     /// What the agent is told to do for a step. Everything it needs comes from files, not from another team's chat.
     public static func instruction(for step: FlowStep, project: Project) -> String {
         var base = baseInstruction(for: step, project: project)
+        if step.kind != .approval, let note = sprintNote(for: step.kind, project: project) { base += "\n" + note }
         if step.round > 0, !step.feedback.isEmpty, step.kind != .approval {
             base += """
 
@@ -1012,7 +1013,7 @@ public enum ProjectFlow {
     }
 
     private static func baseInstruction(for step: FlowStep, project: Project) -> String {
-        let h = header(project)
+        let h = header(project) + sprintBlock(project)
         let e = step.env ?? ""
         let env = project.environment(e)
         let envBlock = """
