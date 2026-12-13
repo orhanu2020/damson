@@ -16,7 +16,7 @@ extension DamsonService {
 
     func project(_ id: String) -> Project? { projects.first { $0.id == id } }
 
-    static let stoppedByYou = "Stopped by you."
+    public static let stoppedByYou = "Stopped by you."
 
     static func stuckReason(_ stuck: [BacklogTask]) -> String {
         "\(stuck.map(\.id).joined(separator: ", ")) came back twice. Change it, delete it or press Resume to try once more."
@@ -203,7 +203,7 @@ extension DamsonService {
 // MARK: - Pause, resume, relaunch
 
 extension DamsonService {
-    static let pausedByYou = "Paused by you."
+    public static let pausedByYou = "Paused by you."
     static let restartedReason = "Damson was restarted while this project was running."
 
     /// The team finishes the step it is on, then stops.
