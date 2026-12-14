@@ -114,12 +114,22 @@ public final class AppModel: ObservableObject {
             } else if !p.steps.contains(where: { $0.status == .waiting }) {
                 notifiedGates = notifiedGates.filter { !$0.hasPrefix(p.id) }
             }
+            // A team that paused on its own (a failure, a task that keeps coming back) needs the user.
+            if p.team == .paused, !p.pauseReason.isEmpty,
+               ![DamsonService.pausedByYou, DamsonService.stoppedByYou].contains(p.pauseReason),
+               notifiedPauses.insert(p.id + p.pauseReason).inserted {
+                chime()
+                postSystemNotification(title: "\(p.name): paused", body: p.pauseReason)
+            } else if p.team != .paused {
+                notifiedPauses = notifiedPauses.filter { !$0.hasPrefix(p.id) }
+            }
         default:
             break
         }
     }
 
     private var notifiedGates: Set<String> = []
+    private var notifiedPauses: Set<String> = []
 
     private func chime() {
         guard settings.soundsEnabled && settings.soundOnNeedsInput else { return }
@@ -156,7 +166,11 @@ public final class AppModel: ObservableObject {
 
     public var menuBadge: String {
         let waiting = approvals.count + service.projects.reduce(0) { $0 + $1.steps.filter { $0.status == .waiting }.count }
-        return waiting > 0 ? "\(waiting) approval\(waiting == 1 ? "" : "s") waiting" : ""
+        let paused = service.projects.filter { $0.team == .paused && ![DamsonService.pausedByYou, DamsonService.stoppedByYou].contains($0.pauseReason) }.count
+        var parts: [String] = []
+        if waiting > 0 { parts.append("\(waiting) approval\(waiting == 1 ? "" : "s") waiting") }
+        if paused > 0 { parts.append("\(paused) project\(paused == 1 ? "" : "s") paused") }
+        return parts.joined(separator: ", ")
     }
 
     public func shutdown() {

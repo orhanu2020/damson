@@ -19,7 +19,11 @@ struct ProjectPatchBody: Decodable {
     var name: String?
     var brief: String?
     var mode: ProjectMode?
+    var sprintSize: Int?
 }
+
+struct TaskBody: Decodable { var title: String?; var description: String? }
+struct MoveBody: Decodable { var index: Int }
 
 struct StartBody: Decodable { var from: String?; var all: Bool? }
 struct GateBody: Decodable { var note: String?; var anyway: Bool? }
@@ -113,6 +117,7 @@ extension DamsonServer {
                 if let name = body.name { service.renameProject(p.id, to: name) }
                 if let brief = body.brief { service.setBrief(p.id, brief.trimmingCharacters(in: .whitespacesAndNewlines)) }
                 if let mode = body.mode { service.setMode(p.id, mode) }
+                if let n = body.sprintSize { service.setSprintSize(p.id, n) }
             }
             return try JSON.response(await current(p.id))
         }
@@ -135,6 +140,52 @@ extension DamsonServer {
         api.post(":id/stop") { _, context in
             let p = try await find(context)
             await MainActor.run { service.cancelProject(p.id) }
+            return try JSON.response(await current(p.id))
+        }
+
+        api.post(":id/pause") { _, context in
+            let p = try await find(context)
+            await MainActor.run { service.pauseProject(p.id) }
+            return try JSON.response(await current(p.id))
+        }
+
+        api.post(":id/resume") { _, context in
+            let p = try await find(context)
+            if await running(p.id) { return JSON.error("The project is already running.", status: .conflict) }
+            await MainActor.run { service.resumeProject(p.id) }
+            return try JSON.response(await current(p.id))
+        }
+
+        // The backlog: allowed while the team runs. Only tasks still in the backlog can be changed.
+        let notInBacklog = "Only tasks in the backlog can be changed."
+        api.post(":id/tasks") { request, context in
+            let p = try await find(context)
+            let body = try await request.decode(as: TaskBody.self, context: context)
+            let made = await MainActor.run { service.addTask(p.id, title: body.title ?? "", details: body.description ?? "") }
+            guard made != nil else { return JSON.error("A task needs a title.", status: .badRequest) }
+            return try JSON.response(await current(p.id), status: .created)
+        }
+        api.patch(":id/tasks/:task") { request, context in
+            let p = try await find(context)
+            let task = try context.parameters.require("task")
+            let body = try await request.decode(as: TaskBody.self, context: context)
+            let ok = await MainActor.run { service.editTask(p.id, task, title: body.title, details: body.description) }
+            guard ok else { return JSON.error(notInBacklog, status: .conflict) }
+            return try JSON.response(await current(p.id))
+        }
+        api.post(":id/tasks/:task/move") { request, context in
+            let p = try await find(context)
+            let task = try context.parameters.require("task")
+            let body = try await request.decode(as: MoveBody.self, context: context)
+            let ok = await MainActor.run { service.moveTask(p.id, task, to: body.index) }
+            guard ok else { return JSON.error(notInBacklog, status: .conflict) }
+            return try JSON.response(await current(p.id))
+        }
+        api.delete(":id/tasks/:task") { _, context in
+            let p = try await find(context)
+            let task = try context.parameters.require("task")
+            let ok = await MainActor.run { service.deleteTask(p.id, task) }
+            guard ok else { return JSON.error(notInBacklog, status: .conflict) }
             return try JSON.response(await current(p.id))
         }
 

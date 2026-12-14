@@ -8,10 +8,12 @@ import { ModeMenu } from './ModeMenu'
 import { Overview } from './Overview'
 import { Progress } from './Progress'
 import { Documents } from './Documents'
+import { Board } from './Board'
+import { Backlog } from './Backlog'
 import { ProcessEditor } from './process/ProcessEditor'
 import type { Project } from '../../types'
 
-const TABS = [['overview', 'Overview'], ['process', 'Process'], ['progress', 'Progress'], ['documents', 'Documents']] as const
+const TABS = [['overview', 'Overview'], ['board', 'Board'], ['backlog', 'Backlog'], ['process', 'Process'], ['progress', 'Progress'], ['documents', 'Documents']] as const
 
 export function ProjectPage({ id, tab }: { id: string; tab: string }) {
   const project = useStore(s => s.state!.projects.find(p => p.id === id))
@@ -23,10 +25,10 @@ function ProjectView({ project: p, tab }: { project: Project; tab: string }) {
   const meta = useStore(s => s.meta)
   const [renaming, setRenaming] = useState(false)
   const [deleting, setDeleting] = useState(false)
-  const needsAction = p.steps.some(s => s.status === 'waiting')
   const missing = p.missingRoles.map(r => meta?.roles.find(x => x.id === r)?.title ?? r)
   const go = (t: string) => navigate(`/projects/${p.id}/${t}`)
-  const start = async (body: object) => { if (await act(() => api.post(`/api/projects/${p.id}/start`, body))) go('progress') }
+  const post = (path: string) => act(() => api.post(`/api/projects/${p.id}/${path}`))
+  const start = async () => { if (await post('start')) go('board') }
 
   return (
     <div className="page" style={tab === 'process' ? { height: '100%', paddingBottom: 12 } : undefined}>
@@ -35,12 +37,12 @@ function ProjectView({ project: p, tab }: { project: Project; tab: string }) {
           <h1>{p.name}</h1>
           <button className="btn icon ghost" title="Rename the project" onClick={() => setRenaming(true)}><Icon name="pencil" /></button>
           <span className="spacer" />
-          {p.running
-            ? <button className="btn" onClick={() => act(() => api.post(`/api/projects/${p.id}/stop`))}><Icon name="stop" /> Stop</button>
-            : p.finished
-              ? <button className="btn" onClick={() => start({ all: true })}><Icon name="refresh" /> Run again</button>
-              : !needsAction && <button className="btn primary" disabled={missing.length > 0 || p.steps.length === 0} onClick={() => start({})}>
-                  <Icon name="play" /> {p.steps.some(s => s.status === 'failed' || s.status === 'done') ? 'Continue' : 'Start'}</button>}
+          {p.team === 'notStarted' && <button className="btn primary" disabled={missing.length > 0 || p.steps.length === 0} onClick={start}>
+            <Icon name="play" /> Start</button>}
+          {(p.team === 'running' || p.team === 'kickoff') && <button className="btn" title="The team finishes the step it is on, then stops" onClick={() => post('pause')}><Icon name="pause" /> Pause</button>}
+          {p.running && <button className="btn" title="Stop now: the step that is running is interrupted" onClick={() => post('stop')}><Icon name="stop" /> Stop</button>}
+          {p.team === 'paused' && !p.running && <button className="btn primary" onClick={() => post('resume')}><Icon name="play" /> Resume</button>}
+          {p.team === 'idle' && <span className="muted small">Idle: add tasks to continue</span>}
           <ModeMenu project={p} />
           <button className="btn icon" title="Show the project folder in Finder" onClick={() => act(() => api.post('/api/mac/reveal', { projectID: p.id }))}><Icon name="folder" /></button>
           <button className="btn icon danger" title="Delete from the list" disabled={p.running} onClick={() => setDeleting(true)}><Icon name="trash" /></button>
@@ -56,7 +58,12 @@ function ProjectView({ project: p, tab }: { project: Project; tab: string }) {
       )}
       <div><div className="tabs">{TABS.map(([k, label]) => (
         <button key={k} className={`tab${tab === k ? ' active' : ''}`} onClick={() => go(k)}>{label}</button>))}</div></div>
+      {p.team === 'paused' && p.pauseReason && tab !== 'board' && (
+        <div className="banner"><Icon name="hand" /><div className="grow">Paused: {p.pauseReason}</div></div>
+      )}
       {tab === 'process' ? <ProcessEditor project={p} />
+        : tab === 'board' ? <Board project={p} />
+        : tab === 'backlog' ? <Backlog project={p} />
         : tab === 'progress' ? <Progress project={p} />
         : tab === 'documents' ? <Documents project={p} />
         : <Overview project={p} />}

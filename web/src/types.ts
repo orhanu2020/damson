@@ -80,7 +80,31 @@ export interface Project {
   stepInfo: Record<string, StepInfo>
   order: string[]
   environmentSummaries: Record<string, string>
+  tasks: BacklogTask[]
+  sprints: Sprint[]
+  sprintSize: number
+  team: TeamState
+  kickoffDone: ('analysis' | 'design')[]
+  pauseReason: string
+  board: Record<BoardColumn, string[]>
+  sprint?: number
+  activeSteps: string[]
 }
+
+export type TeamState = 'notStarted' | 'kickoff' | 'running' | 'paused' | 'idle'
+export type BoardColumn = 'backlog' | 'todo' | 'inProgress' | 'testing' | 'done'
+export interface BacklogTask {
+  id: string
+  title: string
+  description: string
+  origin: 'kickoff' | 'user'
+  state: 'backlog' | 'sprint' | 'done' | 'dropped'
+  sprint?: number
+  returnedCount: number
+  returnReason: string
+  history: string[]
+}
+export interface Sprint { number: number; taskIDs: string[]; result?: 'done' | 'returned'; reason: string; startedAt: string; endedAt?: string }
 
 export interface Person {
   id: string

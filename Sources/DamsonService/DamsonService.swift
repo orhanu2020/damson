@@ -57,6 +57,8 @@ public final class DamsonService: ObservableObject {
     var background: [Task<Void, Never>] = []
 
     var projectTasks: [String: Task<Void, Never>] = [:]
+    /// Tests only: plays the agents instead of the engine.
+    public var agentRunner: AgentRunner?
     var reloadingProjects = false
     var projectsStamp: Date?
 
@@ -71,6 +73,7 @@ public final class DamsonService: ObservableObject {
         self.company = Company.load(from: self.companyFile) ?? .sample
         self.projects = ProjectStore.load(from: self.projectsFile)
         self.projectsStamp = ProjectStore.modificationDate(of: self.projectsFile)
+        prepareProjectsAfterLaunch()
         reloadSkills()
         // Drop assigned skills that do not exist among the user's Claude skills (e.g. from older versions).
         if !skills.isEmpty {

@@ -65,8 +65,7 @@ function Gate({ project: p, step: s }: { project: Project; step: FlowStep }) {
           <button className="btn danger" onClick={() => decide('reject')}>Reject</button>
         </div>
       </>}
-      {s.status === 'rejected' && <div className="row small"><span style={{ color: 'var(--danger)' }}>Rejected{s.note ? `: ${s.note}` : ''}</span>
-        <button className="btn small" onClick={() => act(() => api.post(`/api/projects/${p.id}/gates/${s.id}/reopen`))}>Reopen</button></div>}
+      {s.status === 'rejected' && <div className="row small"><span style={{ color: 'var(--danger)' }}>Rejected{s.note ? `: ${s.note}` : ''}. The sprint's tasks went back to the backlog.</span></div>}
       {s.status === 'done' && s.note && <div className="small muted">Approved: {s.note}</div>}
     </div>
   )

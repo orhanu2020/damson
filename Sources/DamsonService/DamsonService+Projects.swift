@@ -345,10 +345,16 @@ extension DamsonService {
     /// Runs the process: every step whose incoming edges are decided, one after another. Stops at the first failure.
     /// Approval gates wait for the user while the rest of the process carries on. `from` re-runs that step and
     /// everything after it; `all` starts over.
+    /// Starts or resumes the team: the kickoff if it has not run, then sprints. `from` re-runs the open sprint from
+    /// that step; `all` re-runs the open sprint from the start.
     public func startProject(_ id: String, from: String? = nil, all: Bool = false) {
         guard projectTasks[id] == nil, let project = projects.first(where: { $0.id == id }) else { return }
         prepareFolders(project)
         update(id) { p in
+            if p.team == .paused || p.team == .idle {
+                p.team = p.kickoffDone.count == KickoffPart.allCases.count ? .running : .kickoff
+                p.pauseReason = ""
+            }
             let reset: Set<String> = all ? Set(p.steps.map { $0.id })
                 : from.map { p.downstream(of: $0) } ?? Set(p.steps.filter { $0.status != .done && $0.status != .waiting }.map { $0.id })
             for i in p.steps.indices where reset.contains(p.steps[i].id) {
@@ -359,26 +365,7 @@ extension DamsonService {
         }
         let task = Task { @MainActor in
             defer { projectTasks[id] = nil; if let p = projects.first(where: { $0.id == id }) { events.publish(.projectUpdated(p)) } }
-            while !Task.isCancelled {
-                guard let p = projects.first(where: { $0.id == id }) else { break }
-                let skip = ProjectFlow.toSkip(in: p)
-                if !skip.isEmpty {
-                    for s in skip {
-                        updateStep(id, s) { $0.status = .skipped }
-                        log(id, "\u{21B7} \(p.step(s)?.title ?? s): skipped, its branch was not taken.")
-                    }
-                    continue
-                }
-                guard let next = ProjectFlow.ready(in: p).first, let step = p.step(next) else { break }
-                if step.kind == .approval {
-                    // A gate: wait here for the user. Pressing Approve continues the process.
-                    updateStep(id, step.id) { $0.status = .waiting }
-                    log(id, "\u{23F8} \(step.title): waiting for your approval.")
-                    continue
-                }
-                guard await runStep(step, projectID: id) else { break }
-            }
-            if projects.first(where: { $0.id == id })?.isFinished == true { log(id, "\u{2605} Project finished.") }
+            await runTeam(id)
         }
         projectTasks[id] = task
         if let p = projects.first(where: { $0.id == id }) { events.publish(.projectUpdated(p)) }
@@ -391,19 +378,27 @@ extension DamsonService {
         if gateWarning(p, index: i) != nil && !anyway { return }
         updateStep(projectID, stepID) { $0.status = .done; $0.note = note }
         log(projectID, "✓ \(p.steps[i].title): approved\(note.isEmpty ? "" : " (\(note))").")
-        startProject(projectID)
+        // While paused the approval is recorded; the sprint carries on after Resume.
+        if project(projectID)?.team != .paused { startProject(projectID) }
     }
 
     public func rejectGate(_ projectID: String, _ stepID: String, note: String = "") {
         guard let p = projects.first(where: { $0.id == projectID }), let step = p.steps.first(where: { $0.id == stepID }) else { return }
         updateStep(projectID, stepID) { $0.status = .rejected; $0.note = note }
-        log(projectID, "✗ \(step.title): rejected\(note.isEmpty ? "" : " (\(note))"). The flow stops here.")
+        log(projectID, "✗ \(step.title): rejected\(note.isEmpty ? "" : " (\(note))").")
+        // Rejecting ends the sprint: its tasks go back to the top of the backlog with your note.
+        guard project(projectID)?.currentSprint != nil else { return }
+        finishSprint(projectID, .returned, reason: "Rejected at \(step.title)" + (note.isEmpty ? "" : ": \(note)"))
+        if let stuck = project(projectID)?.stuckTasks, !stuck.isEmpty {
+            pauseTeam(projectID, reason: Self.stuckReason(stuck))
+        } else if project(projectID)?.team != .paused {
+            startProject(projectID)
+        }
     }
 
     /// Puts a rejected gate back to waiting.
-    public func reopenGate(_ projectID: String, _ stepID: String) {
-        updateStep(projectID, stepID) { $0.status = .waiting; $0.note = "" }
-    }
+    /// Rejecting a gate ends the sprint, so there is nothing to reopen any more.
+    public func reopenGate(_ projectID: String, _ stepID: String) {}
 
     /// Why a gate should not simply be approved: the report before it says FAIL.
     public func gateWarning(_ project: Project, index: Int) -> String? {
@@ -453,8 +448,8 @@ extension DamsonService {
                     Read what they produced (the output file and the other files in the project folder). Do not start over: check it, correct mistakes, fill gaps and improve it, and leave the output file complete and in the required format.
                     """
                 }
-                summary = try await engine.runTask(as: person, company: company, instruction: text,
-                                                   directory: project.folderURL, stage: step.id, policy: project.mode.policy(for: step), images: examples) { [weak self] tool in
+                summary = try await runAgent(person, instruction: text, directory: project.folderURL, stage: step.id,
+                                             policy: project.mode.policy(for: step), images: examples) { [weak self] tool in
                     Task { @MainActor in self?.log(id, "   \(person.firstName): \(tool)") }
                 }
                 personStatus[person.id] = nil
@@ -465,7 +460,9 @@ extension DamsonService {
                 let text = (try? String(contentsOf: output, encoding: .utf8)) ?? ""
                 bad = ProjectFlow.verdict(of: text) == .fail
                 let failBranch = project.edges.contains { $0.from == step.id && $0.condition == .fail }
-                if bad && (step.kind.stopsOnBadVerdict || step.kind == .task) && !failBranch {
+                // A failed provision or deploy is broken work: the team stops. A failing review, test or custom check
+                // without a branch for it is recorded on the step; the sprint then gives its tasks back.
+                if bad && (step.kind == .provision || step.kind == .deploy) && !failBranch {
                     return fail("\(file) reports a failure. Read it, fix the cause and retry.")
                 }
             }
@@ -476,7 +473,10 @@ extension DamsonService {
             if bad, let loop = project.edges.first(where: { $0.loop && $0.from == step.id }) {
                 // Send the work back: the target and everything after it (this step included) run again.
                 guard loop.rounds < ProjectFlow.maxLoops else {
-                    return fail("\(step.outputFile ?? "The report") still reports problems after \(ProjectFlow.maxLoops) rework rounds. Fix it yourself or retry.")
+                    let message = "Still reports problems after \(ProjectFlow.maxLoops) rework rounds."
+                    updateStep(id, step.id) { $0.status = .done; $0.summary = summary; $0.badVerdict = true; $0.error = message }
+                    log(id, "\u{2717} \(step.title): \(message)")
+                    return true
                 }
                 let feedback = step.outputFile ?? ""
                 update(id) { p in

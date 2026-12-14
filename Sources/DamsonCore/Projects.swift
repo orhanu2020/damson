@@ -527,6 +527,15 @@ public struct Project: Codable, Identifiable, Equatable, Sendable {
     public var notes: [FlowNote] = []
     /// How agents may work here (permissions).
     public var mode: ProjectMode = .auto
+    /// The backlog (array order is backlog order), the sprints so far and what the team is doing.
+    public var tasks: [BacklogTask] = []
+    public var sprints: [Sprint] = []
+    public var sprintSize: Int = 3
+    public var team: TeamState = .notStarted
+    public var kickoffDone: [KickoffPart] = []
+    public var nextTaskNumber: Int = 1
+    /// Why the team is paused ("" when not paused).
+    public var pauseReason: String = ""
 
     public init(id: String = UUID().uuidString, name: String, brief: String, folder: String) {
         self.id = id
@@ -539,7 +548,8 @@ public struct Project: Codable, Identifiable, Equatable, Sendable {
         self.edges = ProjectFlow.chain(steps)
     }
 
-    enum CodingKeys: String, CodingKey { case id, name, brief, folder, createdAt, steps, edges, environments, teamIDs, agentIDs, notes, mode }
+    enum CodingKeys: String, CodingKey { case id, name, brief, folder, createdAt, steps, edges, environments, teamIDs, agentIDs, notes, mode
+        case tasks, sprints, sprintSize, team, kickoffDone, nextTaskNumber, pauseReason }
 
     /// Older projects get the standard process (not started) or, if they have steps but no layout, the steps in a chain.
     public init(from decoder: Decoder) throws {
@@ -558,6 +568,13 @@ public struct Project: Codable, Identifiable, Equatable, Sendable {
         agentIDs = try c.decodeIfPresent([String].self, forKey: .agentIDs) ?? []
         notes = try c.decodeIfPresent([FlowNote].self, forKey: .notes) ?? []
         mode = try c.decodeIfPresent(ProjectMode.self, forKey: .mode) ?? .auto
+        tasks = try c.decodeIfPresent([BacklogTask].self, forKey: .tasks) ?? []
+        sprints = try c.decodeIfPresent([Sprint].self, forKey: .sprints) ?? []
+        sprintSize = try c.decodeIfPresent(Int.self, forKey: .sprintSize) ?? 3
+        team = try c.decodeIfPresent(TeamState.self, forKey: .team) ?? .notStarted
+        kickoffDone = try c.decodeIfPresent([KickoffPart].self, forKey: .kickoffDone) ?? []
+        nextTaskNumber = try c.decodeIfPresent(Int.self, forKey: .nextTaskNumber) ?? 1
+        pauseReason = try c.decodeIfPresent(String.self, forKey: .pauseReason) ?? ""
     }
 
     public var folderURL: URL { URL(fileURLWithPath: folder) }
@@ -936,7 +953,7 @@ public enum ProjectFlow {
 
     // MARK: Instructions
 
-    private static func header(_ project: Project) -> String {
+    static func header(_ project: Project) -> String {
         """
         You are working on the project "\(project.name)". Your working directory is the project folder; use relative paths.
         Folders: handoff/ (analysis and requirements, design, build notice), app/ (application source), tests/ (automated tests), environments/ (one file per environment: how it is provisioned and reached), deploy/ (one deploy notice per environment), reports/ (review and test reports, release report).
@@ -972,6 +989,7 @@ public enum ProjectFlow {
     /// What the agent is told to do for a step. Everything it needs comes from files, not from another team's chat.
     public static func instruction(for step: FlowStep, project: Project) -> String {
         var base = baseInstruction(for: step, project: project)
+        if step.kind != .approval, let note = sprintNote(for: step.kind, project: project) { base += "\n" + note }
         if step.round > 0, !step.feedback.isEmpty, step.kind != .approval {
             base += """
 
@@ -995,7 +1013,7 @@ public enum ProjectFlow {
     }
 
     private static func baseInstruction(for step: FlowStep, project: Project) -> String {
-        let h = header(project)
+        let h = header(project) + sprintBlock(project)
         let e = step.env ?? ""
         let env = project.environment(e)
         let envBlock = """
