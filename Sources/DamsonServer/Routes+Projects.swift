@@ -19,7 +19,7 @@ struct ProjectPatchBody: Decodable {
     var name: String?
     var brief: String?
     var mode: ProjectMode?
-    var sprintSize: Int?
+    var plannedSprints: Int?
 }
 
 struct TaskBody: Decodable { var title: String?; var description: String? }
@@ -117,7 +117,7 @@ extension DamsonServer {
                 if let name = body.name { service.renameProject(p.id, to: name) }
                 if let brief = body.brief { service.setBrief(p.id, brief.trimmingCharacters(in: .whitespacesAndNewlines)) }
                 if let mode = body.mode { service.setMode(p.id, mode) }
-                if let n = body.sprintSize { service.setSprintSize(p.id, n) }
+                if let n = body.plannedSprints { service.setPlannedSprints(p.id, n) }
             }
             return try JSON.response(await current(p.id))
         }

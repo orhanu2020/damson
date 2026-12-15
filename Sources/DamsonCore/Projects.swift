@@ -530,7 +530,8 @@ public struct Project: Codable, Identifiable, Equatable, Sendable {
     /// The backlog (array order is backlog order), the sprints so far and what the team is doing.
     public var tasks: [BacklogTask] = []
     public var sprints: [Sprint] = []
-    public var sprintSize: Int = 3
+    /// In how many sprints the backlog should be done. Each sprint takes its share of what is left.
+    public var plannedSprints: Int = 3
     public var team: TeamState = .notStarted
     public var kickoffDone: [KickoffPart] = []
     public var nextTaskNumber: Int = 1
@@ -549,7 +550,7 @@ public struct Project: Codable, Identifiable, Equatable, Sendable {
     }
 
     enum CodingKeys: String, CodingKey { case id, name, brief, folder, createdAt, steps, edges, environments, teamIDs, agentIDs, notes, mode
-        case tasks, sprints, sprintSize, team, kickoffDone, nextTaskNumber, pauseReason }
+        case tasks, sprints, plannedSprints, team, kickoffDone, nextTaskNumber, pauseReason }
 
     /// Older projects get the standard process (not started) or, if they have steps but no layout, the steps in a chain.
     public init(from decoder: Decoder) throws {
@@ -570,7 +571,7 @@ public struct Project: Codable, Identifiable, Equatable, Sendable {
         mode = try c.decodeIfPresent(ProjectMode.self, forKey: .mode) ?? .auto
         tasks = try c.decodeIfPresent([BacklogTask].self, forKey: .tasks) ?? []
         sprints = try c.decodeIfPresent([Sprint].self, forKey: .sprints) ?? []
-        sprintSize = try c.decodeIfPresent(Int.self, forKey: .sprintSize) ?? 3
+        plannedSprints = try c.decodeIfPresent(Int.self, forKey: .plannedSprints) ?? 3
         team = try c.decodeIfPresent(TeamState.self, forKey: .team) ?? .notStarted
         kickoffDone = try c.decodeIfPresent([KickoffPart].self, forKey: .kickoffDone) ?? []
         nextTaskNumber = try c.decodeIfPresent(Int.self, forKey: .nextTaskNumber) ?? 1

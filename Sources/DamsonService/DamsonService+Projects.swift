@@ -350,8 +350,10 @@ extension DamsonService {
     public func startProject(_ id: String, from: String? = nil, all: Bool = false) {
         guard projectTasks[id] == nil, let project = projects.first(where: { $0.id == id }) else { return }
         prepareFolders(project)
+        // Start, Resume and "Start sprint" are the user's go-ahead for the next sprint; a gate decision is not.
+        let beginNext = [.ready, .paused, .idle].contains(project.team)
         update(id) { p in
-            if p.team == .paused || p.team == .idle {
+            if p.team == .paused || p.team == .idle || p.team == .ready {
                 p.team = p.kickoffDone.count == KickoffPart.allCases.count ? .running : .kickoff
                 p.pauseReason = ""
             }
@@ -365,7 +367,7 @@ extension DamsonService {
         }
         let task = Task { @MainActor in
             defer { projectTasks[id] = nil; if let p = projects.first(where: { $0.id == id }) { events.publish(.projectUpdated(p)) } }
-            await runTeam(id)
+            await runTeam(id, beginNext: beginNext)
         }
         projectTasks[id] = task
         if let p = projects.first(where: { $0.id == id }) { events.publish(.projectUpdated(p)) }

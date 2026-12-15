@@ -62,8 +62,8 @@ public struct Sprint: Codable, Equatable, Sendable {
     }
 }
 
-/// What the project's team is doing.
-public enum TeamState: String, Codable, Sendable { case notStarted, kickoff, running, paused, idle }
+/// What the project's team is doing. `ready`: waiting for the user to start the next sprint.
+public enum TeamState: String, Codable, Sendable { case notStarted, kickoff, ready, running, paused, idle }
 
 /// The two parts of the one-time kickoff.
 public enum KickoffPart: String, Codable, Sendable, CaseIterable { case analysis, design }
@@ -72,7 +72,7 @@ public enum KickoffPart: String, Codable, Sendable, CaseIterable { case analysis
 public enum BoardColumn: String, Codable, Sendable, CaseIterable { case backlog, todo, inProgress, testing, done }
 
 extension Project {
-    public static let sprintSizeRange = 1...10
+    public static let plannedSprintsRange = 1...50
 
     /// Tasks waiting in the backlog, in order.
     public var backlog: [BacklogTask] { tasks.filter { $0.state == .backlog } }
@@ -131,15 +131,22 @@ extension Project {
         return true
     }
 
-    public mutating func setSprintSize(_ n: Int) {
-        sprintSize = min(max(n, Self.sprintSizeRange.lowerBound), Self.sprintSizeRange.upperBound)
+    public mutating func setPlannedSprints(_ n: Int) {
+        plannedSprints = min(max(n, Self.plannedSprintsRange.lowerBound), Self.plannedSprintsRange.upperBound)
+    }
+
+    /// How many tasks the next sprint takes: the backlog shared over the planned sprints not used yet (rounded up).
+    /// Every sprint from 1 on uses one, returned or not; past the plan a sprint takes the whole backlog.
+    public var nextSprintSize: Int {
+        let left = max(1, plannedSprints - sprints.filter { $0.number > 0 }.count)
+        return (backlog.count + left - 1) / left
     }
 
     /// Picks the next tasks from the top of the backlog. nil when the backlog is empty or a sprint is open.
     @discardableResult
     public mutating func startSprint(now: Date = Date()) -> Sprint? {
         guard currentSprint == nil else { return nil }
-        let picked = backlog.prefix(max(1, sprintSize)).map(\.id)
+        let picked = backlog.prefix(nextSprintSize).map(\.id)
         guard !picked.isEmpty else { return nil }
         let number = (sprints.map(\.number).max() ?? 0) + 1
         for i in tasks.indices where picked.contains(tasks[i].id) {
