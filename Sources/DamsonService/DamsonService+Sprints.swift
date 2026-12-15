@@ -24,20 +24,26 @@ extension DamsonService {
 
     // MARK: The team loop
 
-    /// Kickoff once, then sprint after sprint until the backlog is empty, the team is paused or something waits for the user.
-    func runTeam(_ id: String) async {
+    /// Kickoff once, then the open sprint. Before every new sprint the team waits for the user (`ready`), so they can
+    /// add tasks first; `beginNext` is the user's "start the next sprint". Stops when paused or something waits for the user.
+    func runTeam(_ id: String, beginNext: Bool) async {
+        var beginNext = beginNext
         while !Task.isCancelled {
             guard let p = project(id), p.team != .paused else { return }
             if let part = KickoffPart.allCases.first(where: { !p.kickoffDone.contains($0) }) {
                 if p.team != .kickoff { update(id) { $0.team = .kickoff } }
                 guard await runKickoffPart(part, projectID: id) else { return }
+                beginNext = false
                 continue
             }
-            if p.team != .running { update(id) { $0.team = .running } }
-            if p.currentSprint == nil, !beginSprint(id) {
-                update(id) { $0.team = .idle }
-                log(id, "Idle: the backlog is empty. Add tasks to continue.")
-                return
+            if p.currentSprint == nil {
+                if p.backlog.isEmpty { goIdle(id); return }
+                if !beginNext { makeReady(id); return }
+                beginNext = false
+                if p.team != .running { update(id) { $0.team = .running } }
+                guard beginSprint(id) else { goIdle(id); return }
+            } else if p.team != .running {
+                update(id) { $0.team = .running }
             }
             let stop = await runDrawing(id)
             if stop == .sprintEnded { continue }            // e.g. a gate was rejected while a step ran
@@ -199,6 +205,19 @@ extension DamsonService {
         return copied
     }
 
+    func goIdle(_ id: String) {
+        update(id) { $0.team = .idle }
+        log(id, "Idle: the backlog is empty. Add tasks to continue.")
+    }
+
+    /// The team waits for the user to start the next sprint.
+    func makeReady(_ id: String) {
+        guard let p = project(id) else { return }
+        let number = (p.sprints.map(\.number).max() ?? 0) + 1
+        update(id) { $0.team = .ready; $0.pauseReason = "" }
+        log(id, "\u{23F8} Sprint \(number) is ready with \(p.nextSprintSize) task\(p.nextSprintSize == 1 ? "" : "s"). Add tasks if you like, then start it.")
+    }
+
     func pauseTeam(_ id: String, reason: String) {
         update(id) { $0.team = .paused; $0.pauseReason = reason }
         log(id, "\u{23F8} Paused: \(reason)")
@@ -252,7 +271,7 @@ extension DamsonService {
 // MARK: - Backlog actions (allowed while the team runs)
 
 extension DamsonService {
-    /// Adds a task at the bottom of the backlog. An idle team starts the next sprint by itself. nil for an empty title.
+    /// Adds a task at the bottom of the backlog. An idle team gets ready for the next sprint (it waits for the user). nil for an empty title.
     @discardableResult
     public func addTask(_ projectID: String, title: String, details: String) -> String? {
         let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -260,7 +279,7 @@ extension DamsonService {
         var id: String?
         update(projectID) { id = $0.addTask(title: title, details: details.trimmingCharacters(in: .whitespacesAndNewlines)) }
         writeBacklogFiles(projectID)
-        if project(projectID)?.team == .idle, !isRunning(projectID) { startProject(projectID) }
+        if project(projectID)?.team == .idle, !isRunning(projectID) { makeReady(projectID) }
         return id
     }
 
@@ -287,7 +306,7 @@ extension DamsonService {
         return ok
     }
 
-    public func setSprintSize(_ projectID: String, _ n: Int) {
-        update(projectID) { $0.setSprintSize(n) }
+    public func setPlannedSprints(_ projectID: String, _ n: Int) {
+        update(projectID) { $0.setPlannedSprints(n) }
     }
 }

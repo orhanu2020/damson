@@ -100,8 +100,10 @@ public struct ProjectView: Encodable, Sendable {
     public var board: [String: [String]] = [:]
     public var sprint: Int?
     public var activeSteps: [String] = []
+    /// How many tasks the next sprint takes.
+    public var nextSprintSize: Int = 0
 
-    enum Extra: String, CodingKey { case running, finished, examples, links, missingRoles, stepInfo, order, environmentSummaries, board, sprint, activeSteps }
+    enum Extra: String, CodingKey { case running, finished, examples, links, missingRoles, stepInfo, order, environmentSummaries, board, sprint, activeSteps, nextSprintSize }
 
     public func encode(to encoder: Encoder) throws {
         try project.encode(to: encoder)
@@ -117,6 +119,7 @@ public struct ProjectView: Encodable, Sendable {
         try c.encode(board, forKey: .board)
         try c.encode(sprint, forKey: .sprint)
         try c.encode(activeSteps, forKey: .activeSteps)
+        try c.encode(nextSprintSize, forKey: .nextSprintSize)
     }
 }
 
@@ -136,7 +139,7 @@ extension DamsonService {
                            order: p.orderedSteps.map { $0.id },
                            environmentSummaries: Dictionary(p.environments.map { ($0.name, $0.summary) }, uniquingKeysWith: { a, _ in a }),
                            board: Dictionary(uniqueKeysWithValues: p.board.map { ($0.key.rawValue, $0.value) }),
-                           sprint: p.currentSprint?.number, activeSteps: p.activeSteps.map { $0.id })
+                           sprint: p.currentSprint?.number, activeSteps: p.activeSteps.map { $0.id }, nextSprintSize: p.nextSprintSize)
     }
 
     func view(id: String) -> ProjectView? { projects.first { $0.id == id }.map(view) }

@@ -82,7 +82,10 @@ export interface Project {
   environmentSummaries: Record<string, string>
   tasks: BacklogTask[]
   sprints: Sprint[]
-  sprintSize: number
+  /** In how many sprints the backlog should be done. */
+  plannedSprints: number
+  /** How many tasks the next sprint takes. */
+  nextSprintSize: number
   team: TeamState
   kickoffDone: ('analysis' | 'design')[]
   pauseReason: string
@@ -91,7 +94,7 @@ export interface Project {
   activeSteps: string[]
 }
 
-export type TeamState = 'notStarted' | 'kickoff' | 'running' | 'paused' | 'idle'
+export type TeamState = 'notStarted' | 'kickoff' | 'ready' | 'running' | 'paused' | 'idle'
 export type BoardColumn = 'backlog' | 'todo' | 'inProgress' | 'testing' | 'done'
 export interface BacklogTask {
   id: string

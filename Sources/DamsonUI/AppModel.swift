@@ -123,6 +123,13 @@ public final class AppModel: ObservableObject {
             } else if p.team != .paused {
                 notifiedPauses = notifiedPauses.filter { !$0.hasPrefix(p.id) }
             }
+            // The next sprint waits for the user to start it.
+            let next = (p.sprints.map(\.number).max() ?? 0) + 1
+            if p.team == .ready, notifiedReady.insert("\(p.id)#\(next)").inserted {
+                chime()
+                postSystemNotification(title: "\(p.name): sprint \(next) is ready",
+                                       body: "\(p.nextSprintSize) task\(p.nextSprintSize == 1 ? "" : "s"). Add tasks if you like, then start it.")
+            }
         default:
             break
         }
@@ -130,6 +137,7 @@ public final class AppModel: ObservableObject {
 
     private var notifiedGates: Set<String> = []
     private var notifiedPauses: Set<String> = []
+    private var notifiedReady: Set<String> = []
 
     private func chime() {
         guard settings.soundsEnabled && settings.soundOnNeedsInput else { return }
@@ -170,6 +178,8 @@ public final class AppModel: ObservableObject {
         var parts: [String] = []
         if waiting > 0 { parts.append("\(waiting) approval\(waiting == 1 ? "" : "s") waiting") }
         if paused > 0 { parts.append("\(paused) project\(paused == 1 ? "" : "s") paused") }
+        let ready = service.projects.filter { $0.team == .ready }.count
+        if ready > 0 { parts.append("\(ready) sprint\(ready == 1 ? "" : "s") ready to start") }
         return parts.joined(separator: ", ")
     }
 

@@ -5,7 +5,7 @@ import type { ChatMessage, Project, State } from './types'
 const project = (id: string, name = id): Project => ({
   id, name, brief: '', folder: '/tmp/' + id, createdAt: '', steps: [], edges: [], environments: [], notes: [],
   mode: 'auto', running: false, finished: false, examples: [], links: [], missingRoles: [], stepInfo: {}, order: [], environmentSummaries: {},
-  tasks: [], sprints: [], sprintSize: 3, team: 'notStarted', kickoffDone: [], pauseReason: '',
+  tasks: [], sprints: [], plannedSprints: 3, nextSprintSize: 0, team: 'notStarted', kickoffDone: [], pauseReason: '',
   board: { backlog: [], todo: [], inProgress: [], testing: [], done: [] }, activeSteps: [],
 })
 const msg = (id: string, text: string): ChatMessage => ({ id, kind: 'assistant', text, date: '', images: [] })

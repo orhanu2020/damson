@@ -569,7 +569,7 @@ extension ProjectAPITests {
     func testEditingSprintTaskIs409() async throws {
         let (server, service) = try t.makeServer()
         let p = service.createProject(name: "Sprint", brief: "b")
-        service.update(p.id) { q in q.addTask(title: "A", details: ""); q.addTask(title: "B", details: ""); q.sprintSize = 1; q.startSprint() }
+        service.update(p.id) { q in q.addTask(title: "A", details: ""); q.addTask(title: "B", details: ""); q.plannedSprints = 2; q.startSprint() }
         service.markRunningForTests(p.id)
         try await send(server, .patch, "/api/projects/\(p.id)/tasks/T-001", json: ["title": "X"]) { res in XCTAssertEqual(res.status, .conflict) }
         try await send(server, .delete, "/api/projects/\(p.id)/tasks/T-001") { res in XCTAssertEqual(res.status, .conflict) }
@@ -583,11 +583,11 @@ extension ProjectAPITests {
         try await send(server, .post, "/api/projects/\(p.id)/tasks/T-003/move", json: ["index": 0]) { res in XCTAssertEqual(res.status, .ok) }
         try await send(server, .delete, "/api/projects/\(p.id)/tasks/T-002") { res in XCTAssertEqual(res.status, .ok) }
         try await send(server, .post, "/api/projects/\(p.id)/tasks", json: ["title": "  "]) { res in XCTAssertEqual(res.status, .badRequest) }
-        try await send(server, .patch, "/api/projects/\(p.id)", json: ["sprintSize": 42]) { res in XCTAssertEqual(res.status, .ok) }
+        try await send(server, .patch, "/api/projects/\(p.id)", json: ["plannedSprints": 99]) { res in XCTAssertEqual(res.status, .ok) }
         let q = try XCTUnwrap(service.projects.first { $0.id == p.id })
         XCTAssertEqual(q.backlog.map(\.title), ["New"])
         XCTAssertEqual(q.task("T-002")?.state, .dropped)
-        XCTAssertEqual(q.sprintSize, 10)
+        XCTAssertEqual(q.plannedSprints, 50)
     }
 
     func testViewHasBoardAndSprint() throws {
@@ -601,6 +601,8 @@ extension ProjectAPITests {
         XCTAssertEqual(board?["todo"], ["T-001"])
         XCTAssertEqual(obj["sprint"] as? Int, 1)
         XCTAssertEqual(obj["activeSteps"] as? [String], [])
+        XCTAssertEqual(obj["plannedSprints"] as? Int, 3)
+        XCTAssertEqual(obj["nextSprintSize"] as? Int, 0)
     }
 
     func testPauseAndResumeRoutes() async throws {

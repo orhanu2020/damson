@@ -5,7 +5,25 @@ import { navigate } from '../../router'
 import { Icon } from '../../components/Icon'
 import { EditableText } from '../../components/ui'
 import type { BacklogTask, Project } from '../../types'
+import { nextSprintLabel } from './Board'
 import './sprints.css'
+
+/** "Finish in N sprints": the field can be cleared while typing; it saves a whole number from 1 to 50. */
+function PlannedSprints({ project: p }: { project: Project }) {
+  const [text, setText] = useState<string | null>(null)
+  const save = () => {
+    const n = Number(text)
+    if (text !== null && Number.isInteger(n) && n >= 1 && n <= 50 && n !== p.plannedSprints) act(() => api.patch(`/api/projects/${p.id}`, { plannedSprints: n }))
+    setText(null)
+  }
+  return (
+    <label className="row small muted sprint-size-label" title="The backlog is shared over this many sprints">Finish in
+      <input className="input sprint-size" type="number" min={1} max={50} value={text ?? String(p.plannedSprints)}
+        onChange={e => setText(e.target.value)} onBlur={save} onKeyDown={e => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }} />
+      sprints
+    </label>
+  )
+}
 
 /** Adds a task at the bottom of the backlog. */
 export function AddTaskForm({ project, onDone, autoFocus }: { project: Project; onDone?: () => void; autoFocus?: boolean }) {
@@ -63,11 +81,9 @@ export function Backlog({ project: p }: { project: Project }) {
       <div className="card col">
         <div className="row">
           <div className="section-label grow">Backlog · {backlog.length}</div>
-          <label className="row small muted sprint-size-label">Tasks per sprint
-            <input className="input sprint-size" type="number" min={1} max={10} value={p.sprintSize}
-              onChange={e => { const n = Number(e.target.value); if (n >= 1 && n <= 10) act(() => api.patch(`/api/projects/${p.id}`, { sprintSize: n })) }} />
-          </label>
+          <PlannedSprints project={p} />
         </div>
+        {backlog.length > 0 && !p.sprint && <div className="muted small">Next: {nextSprintLabel(p)}. The backlog is shared over the sprints left, so tasks you add spread out by themselves.</div>}
         {backlog.length === 0 && <div className="muted small">The backlog is empty.{p.team === 'notStarted' ? ' Start the project: the kickoff turns your brief into tasks.' : ''}</div>}
         <div className="backlog-list" onDragOver={e => e.preventDefault()}>
           {backlog.map((t, i) => (
@@ -76,6 +92,7 @@ export function Backlog({ project: p }: { project: Project }) {
               onDragOver={e => { e.preventDefault(); setOver(i) }} onDrop={() => drop(i)}>
               <span className="grip" title="Drag to reorder">⋮⋮</span>
               <span className="mono small muted">{t.id}</span>
+              {!p.sprint && i < p.nextSprintSize && <span className="tag next-tag" title="Goes into the next sprint">Next</span>}
               <div className="col grow" style={{ gap: 2 }}>
                 <EditableText value={t.title} onSave={v => { if (v.trim()) act(() => api.patch(url(t), { title: v })) }} />
                 <EditableText value={t.description} multiline placeholder="Details" className="small"

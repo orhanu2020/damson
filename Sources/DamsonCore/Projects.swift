@@ -530,7 +530,8 @@ public struct Project: Codable, Identifiable, Equatable, Sendable {
     /// The backlog (array order is backlog order), the sprints so far and what the team is doing.
     public var tasks: [BacklogTask] = []
     public var sprints: [Sprint] = []
-    public var sprintSize: Int = 3
+    /// In how many sprints the backlog should be done. Each sprint takes its share of what is left.
+    public var plannedSprints: Int = 3
     public var team: TeamState = .notStarted
     public var kickoffDone: [KickoffPart] = []
     public var nextTaskNumber: Int = 1
@@ -549,7 +550,7 @@ public struct Project: Codable, Identifiable, Equatable, Sendable {
     }
 
     enum CodingKeys: String, CodingKey { case id, name, brief, folder, createdAt, steps, edges, environments, teamIDs, agentIDs, notes, mode
-        case tasks, sprints, sprintSize, team, kickoffDone, nextTaskNumber, pauseReason }
+        case tasks, sprints, plannedSprints, team, kickoffDone, nextTaskNumber, pauseReason }
 
     /// Older projects get the standard process (not started) or, if they have steps but no layout, the steps in a chain.
     public init(from decoder: Decoder) throws {
@@ -570,7 +571,7 @@ public struct Project: Codable, Identifiable, Equatable, Sendable {
         mode = try c.decodeIfPresent(ProjectMode.self, forKey: .mode) ?? .auto
         tasks = try c.decodeIfPresent([BacklogTask].self, forKey: .tasks) ?? []
         sprints = try c.decodeIfPresent([Sprint].self, forKey: .sprints) ?? []
-        sprintSize = try c.decodeIfPresent(Int.self, forKey: .sprintSize) ?? 3
+        plannedSprints = try c.decodeIfPresent(Int.self, forKey: .plannedSprints) ?? 3
         team = try c.decodeIfPresent(TeamState.self, forKey: .team) ?? .notStarted
         kickoffDone = try c.decodeIfPresent([KickoffPart].self, forKey: .kickoffDone) ?? []
         nextTaskNumber = try c.decodeIfPresent(Int.self, forKey: .nextTaskNumber) ?? 1
@@ -617,10 +618,29 @@ public struct Project: Codable, Identifiable, Equatable, Sendable {
         return candidate
     }
 
+    /// Removes a step and keeps the flow connected: every step that led into it now leads to every step after it
+    /// (with the condition of the arrow that went in), and steps that read its files read what it read instead.
+    /// Rework loops into or out of the removed step go with it.
     public mutating func removeStep(_ id: String) {
+        guard let removed = step(id) else { return }
+        let into = edges.filter { $0.to == id && !$0.loop && $0.from != id }
+        let outOf = edges.filter { $0.from == id && !$0.loop && $0.to != id }
         steps.removeAll { $0.id == id }
         edges.removeAll { $0.from == id || $0.to == id }
-        for i in steps.indices { steps[i].inputs.removeAll { $0.step == id } }
+        for e in into {
+            for o in outOf where e.from != o.to && !edges.contains(where: { $0.from == e.from && $0.to == o.to }) {
+                var bridge = FlowEdge(from: e.from, to: o.to, condition: e.condition)
+                bridge.label = e.label; bridge.fromSide = e.fromSide; bridge.toSide = o.toSide
+                edges.append(bridge)
+            }
+        }
+        for i in steps.indices where steps[i].inputs.contains(where: { $0.step == id }) {
+            let own = steps[i].id
+            steps[i].inputs.removeAll { $0.step == id }
+            for input in removed.inputs where input.step != own && !steps[i].inputs.contains(input) {
+                steps[i].inputs.append(input)
+            }
+        }
     }
 
     /// A safe relative path: no leading slash, no "..", no empty parts.

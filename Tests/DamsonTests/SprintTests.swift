@@ -27,11 +27,11 @@ final class SprintTests: XCTestCase {
     func testOnlyBacklogTasksChange() {
         var p = project()
         for t in ["A", "B", "C", "D"] { p.addTask(title: t, details: "") }
-        p.sprintSize = 3
+        p.plannedSprints = 2
         let s = p.startSprint()
         XCTAssertEqual(s?.number, 1)
-        XCTAssertEqual(s?.taskIDs, ["T-001", "T-002", "T-003"])
-        XCTAssertEqual(p.tasks.prefix(3).map(\.state), [.sprint, .sprint, .sprint])
+        XCTAssertEqual(s?.taskIDs, ["T-001", "T-002"])
+        XCTAssertEqual(p.tasks.prefix(3).map(\.state), [.sprint, .sprint, .backlog])
         let before = p.task("T-001")
         XCTAssertFalse(p.editTask("T-001", title: "X", details: nil))
         XCTAssertFalse(p.moveTask("T-001", toBacklogIndex: 0))
@@ -63,10 +63,31 @@ final class SprintTests: XCTestCase {
         XCTAssertEqual(p.backlog.map(\.title), ["A", "B", "C"])
     }
 
-    func testSprintSizeClamps() {
+    func testPlannedSprintsClamp() {
         var p = project()
-        p.setSprintSize(0); XCTAssertEqual(p.sprintSize, 1)
-        p.setSprintSize(99); XCTAssertEqual(p.sprintSize, 10)
+        XCTAssertEqual(p.plannedSprints, 3)
+        p.setPlannedSprints(0); XCTAssertEqual(p.plannedSprints, 1)
+        p.setPlannedSprints(99); XCTAssertEqual(p.plannedSprints, 50)
+    }
+
+    func testSprintSizeSpreadsTheBacklogOverThePlannedSprints() {
+        var p = project()
+        p.sprints.append(Sprint(number: 0, taskIDs: [], result: .done))   // a migrated project's earlier run does not count
+        for i in 1...15 { p.addTask(title: "T\(i)", details: "") }
+        p.plannedSprints = 3
+        XCTAssertEqual(p.nextSprintSize, 5)
+        XCTAssertEqual(p.startSprint()?.taskIDs.count, 5)
+        p.endSprint(.done, reason: "")
+        p.addTask(title: "Late 1", details: ""); p.addTask(title: "Late 2", details: "")
+        XCTAssertEqual(p.nextSprintSize, 6, "12 tasks over the 2 sprints left")
+        XCTAssertEqual(p.startSprint()?.taskIDs.count, 6)
+        p.endSprint(.returned, reason: "r")                                // a returned sprint used up its turn too
+        XCTAssertEqual(p.nextSprintSize, 12, "the last planned sprint takes everything")
+        p.startSprint(); p.endSprint(.done, reason: "")
+        XCTAssertEqual(p.nextSprintSize, 0)
+        p.addTask(title: "After the plan", details: "")
+        XCTAssertEqual(p.nextSprintSize, 1, "extra sprints take the whole backlog")
+        XCTAssertEqual(p.startSprint()?.number, 4)
     }
 
     func testStartSprintNeedsBacklogAndNoOpenSprint() {
@@ -93,7 +114,7 @@ final class SprintTests: XCTestCase {
     func testEndSprintReturnedGoesToTopInOrder() {
         var p = project()
         for t in ["A", "B", "C", "D", "E"] { p.addTask(title: t, details: "") }
-        p.sprintSize = 2
+        p.plannedSprints = 3
         p.startSprint()
         p.endSprint(.returned, reason: "reports/sprints/sprint-01/qa-test-report.md")
         XCTAssertEqual(p.backlog.map(\.title), ["A", "B", "C", "D", "E"])
@@ -110,7 +131,7 @@ final class SprintTests: XCTestCase {
         var p = project()
         p.addTask(title: "A", details: "")
         p.addTask(title: "B", details: "")
-        p.sprintSize = 1
+        p.plannedSprints = 2
         p.startSprint(); p.endSprint(.returned, reason: "r1")
         XCTAssertTrue(p.stuckTasks.isEmpty)
         p.startSprint(); p.endSprint(.returned, reason: "r2")
@@ -123,10 +144,10 @@ final class SprintTests: XCTestCase {
     func testOldProjectDecodesWithDefaults() throws {
         let data = try JSONEncoder().encode(project())
         var obj = try JSONSerialization.jsonObject(with: data) as! [String: Any]
-        for k in ["tasks", "sprints", "sprintSize", "team", "kickoffDone", "nextTaskNumber", "pauseReason"] { obj[k] = nil }
+        for k in ["tasks", "sprints", "plannedSprints", "team", "kickoffDone", "nextTaskNumber", "pauseReason"] { obj[k] = nil }
         let back = try JSONDecoder().decode(Project.self, from: JSONSerialization.data(withJSONObject: obj))
         XCTAssertEqual(back.tasks, [])
-        XCTAssertEqual(back.sprintSize, 3)
+        XCTAssertEqual(back.plannedSprints, 3)
         XCTAssertEqual(back.team, .notStarted)
         XCTAssertEqual(back.nextTaskNumber, 1)
     }
@@ -172,7 +193,7 @@ final class SprintTests: XCTestCase {
     func testBoardPlacesEveryTask() {
         var p = project()
         for t in ["A", "B", "C", "D", "E"] { p.addTask(title: t, details: "") }
-        p.sprintSize = 2
+        p.plannedSprints = 3
         p.startSprint()
         set(&p, "build", .running)
         let b = p.board
@@ -187,7 +208,7 @@ final class SprintTests: XCTestCase {
     func testBoardDoneNewestSprintFirst() {
         var p = project()
         for t in ["A", "B"] { p.addTask(title: t, details: "") }
-        p.sprintSize = 1
+        p.plannedSprints = 2
         p.startSprint(); p.endSprint(.done, reason: "")
         p.startSprint(); p.endSprint(.done, reason: "")
         XCTAssertEqual(p.board[.done], ["T-002", "T-001"])

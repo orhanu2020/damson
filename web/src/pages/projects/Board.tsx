@@ -9,9 +9,20 @@ import './sprints.css'
 
 const COLUMNS: [BoardColumn, string][] = [['backlog', 'Backlog'], ['todo', 'To do'], ['inProgress', 'In progress'], ['testing', 'Testing'], ['done', 'Done']]
 
+/** The number the next sprint will get. */
+export const nextSprintNumber = (p: Project) => Math.max(0, ...p.sprints.map(s => s.number)) + 1
+
+/** The next sprint in words, e.g. "Sprint 2 of 3 · 5 tasks" or "Sprint 4 (plan: 3) · 2 tasks". */
+export function nextSprintLabel(p: Project): string {
+  const n = nextSprintNumber(p)
+  const plan = n <= p.plannedSprints ? `of ${p.plannedSprints}` : `(plan: ${p.plannedSprints})`
+  return `Sprint ${n} ${plan} · ${p.nextSprintSize} task${p.nextSprintSize === 1 ? '' : 's'}`
+}
+
 /** What the team is doing, in words. */
 export function teamLabel(p: Project): string {
   switch (p.team) {
+    case 'ready': return `Ready: ${nextSprintLabel(p)}. Add tasks if you like, then start it.`
     case 'notStarted': return 'Not started'
     case 'kickoff': return 'Kickoff: turning the brief into a backlog'
     case 'paused': return 'Paused'
@@ -30,12 +41,13 @@ export function Board({ project: p }: { project: Project }) {
   return (
     <div className="col" style={{ gap: 12 }}>
       <div className="row board-head">
-        <span className={`dot ${p.team === 'running' || p.team === 'kickoff' ? (p.running ? 'running' : 'waiting') : p.team === 'paused' ? 'failed' : ''}`} />
+        <span className={`dot ${p.team === 'running' || p.team === 'kickoff' ? (p.running ? 'running' : 'waiting') : p.team === 'paused' ? 'failed' : p.team === 'ready' ? 'waiting' : ''}`} />
         <b>{p.sprint ? `Sprint ${p.sprint}` : 'No sprint open'}</b>
         <span>· {teamLabel(p)}</span>
         {active.length > 0 && <span className="muted">· {active.map(s => p.stepInfo[s!.id]?.title ?? s!.id).join(', ')}</span>}
         <span className="spacer" />
         {(p.team === 'running' || p.team === 'kickoff') && <button className="btn" onClick={() => act(() => api.post(`/api/projects/${p.id}/pause`))}><Icon name="pause" /> Pause</button>}
+        {p.team === 'ready' && !p.running && <button className="btn primary" onClick={() => act(() => api.post(`/api/projects/${p.id}/start`))}><Icon name="play" /> Start sprint {nextSprintNumber(p)}</button>}
         {p.team === 'paused' && !p.running && <button className="btn primary" onClick={() => act(() => api.post(`/api/projects/${p.id}/resume`))}><Icon name="play" /> Resume</button>}
       </div>
       {p.team === 'paused' && p.pauseReason && <div className="banner"><Icon name="hand" /><div className="grow">{p.pauseReason}</div></div>}
@@ -49,14 +61,18 @@ export function Board({ project: p }: { project: Project }) {
                 {col === 'backlog' && <button className="btn icon ghost" title="Add a task" onClick={() => setAdding(true)}><Icon name="plus" /></button>}
               </div>
               <div className="board-cards">
-                {ids.map(id => task(id)).filter((t): t is BacklogTask => !!t).map(t => (
-                  <button key={t.id} className="board-card" onClick={() => setOpen(t)}>
-                    <div className="row small"><span className="mono muted">{t.id}</span><span className="spacer" /><ReturnedBadge task={t} /></div>
+                {ids.map(id => task(id)).filter((t): t is BacklogTask => !!t).map((t, i) => {
+                  const next = col === 'backlog' && !p.sprint && i < p.nextSprintSize
+                  return (
+                  <button key={t.id} className={`board-card${next ? ' next' : ''}`} onClick={() => setOpen(t)}>
+                    <div className="row small"><span className="mono muted">{t.id}</span><span className="spacer" />
+                      {next && <span className="tag next-tag">Next sprint</span>}<ReturnedBadge task={t} /></div>
                     <div className="board-card-title">{t.title}</div>
                     {(col === 'inProgress' || col === 'testing') && agent && <div className="tiny muted">{agent}</div>}
                     {col === 'done' && t.sprint !== undefined && <div className="tiny muted">Sprint {t.sprint}</div>}
                   </button>
-                ))}
+                  )
+                })}
               </div>
             </div>
           )
