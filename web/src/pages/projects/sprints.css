@@ -30,3 +30,5 @@ details > summary { cursor: pointer; }
 .backlog-item .textarea:focus { height: 64px; color: var(--text); }
 .backlog-item .input:focus, .backlog-item .textarea:focus { border-color: var(--stroke); background: var(--card); }
 .backlog-item .input { font-weight: 500; }
+.board-card.next { border-left: 3px solid var(--info); }
+.tag.next-tag { font-size: 10px; padding: 0 6px; border-radius: 999px; background: color-mix(in srgb, var(--info) 15%, transparent); color: var(--info); }

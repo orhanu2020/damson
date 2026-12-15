@@ -8,7 +8,7 @@ import { ModeMenu } from './ModeMenu'
 import { Overview } from './Overview'
 import { Progress } from './Progress'
 import { Documents } from './Documents'
-import { Board } from './Board'
+import { Board, nextSprintNumber, teamLabel } from './Board'
 import { Backlog } from './Backlog'
 import { ProcessEditor } from './process/ProcessEditor'
 import type { Project } from '../../types'
@@ -42,6 +42,7 @@ function ProjectView({ project: p, tab }: { project: Project; tab: string }) {
           {(p.team === 'running' || p.team === 'kickoff') && <button className="btn" title="The team finishes the step it is on, then stops" onClick={() => post('pause')}><Icon name="pause" /> Pause</button>}
           {p.running && <button className="btn" title="Stop now: the step that is running is interrupted" onClick={() => post('stop')}><Icon name="stop" /> Stop</button>}
           {p.team === 'paused' && !p.running && <button className="btn primary" onClick={() => post('resume')}><Icon name="play" /> Resume</button>}
+          {p.team === 'ready' && !p.running && <button className="btn primary" title={teamLabel(p)} onClick={start}><Icon name="play" /> Start sprint {nextSprintNumber(p)}</button>}
           {p.team === 'idle' && <span className="muted small">Idle: add tasks to continue</span>}
           <ModeMenu project={p} />
           <button className="btn icon" title="Show the project folder in Finder" onClick={() => act(() => api.post('/api/mac/reveal', { projectID: p.id }))}><Icon name="folder" /></button>
