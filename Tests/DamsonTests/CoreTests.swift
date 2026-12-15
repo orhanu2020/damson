@@ -199,6 +199,30 @@ final class ProjectFlowTests: XCTestCase {
         XCTAssertFalse(p.edges.contains { $0.from == b || $0.to == b })
     }
 
+    func testRemovingAStepKeepsTheFlowConnected() {
+        var p = Project(name: "G", brief: "b", folder: "/tmp/g")
+        p.steps = []; p.edges = []
+        let a = p.addStep(kind: .task, at: .zero), x = p.addStep(kind: .task, at: .zero)
+        let b = p.addStep(kind: .task, at: .zero), c = p.addStep(kind: .task, at: .zero), d = p.addStep(kind: .task, at: .zero)
+        XCTAssertTrue(p.connect(from: a, to: b, condition: .pass))
+        XCTAssertTrue(p.connect(from: x, to: b))
+        XCTAssertTrue(p.connect(from: b, to: c))
+        XCTAssertTrue(p.connect(from: b, to: d))
+        XCTAssertTrue(p.connect(from: a, to: c))                       // already there: not added twice
+        XCTAssertTrue(p.connect(from: c, to: b))                       // a rework loop into b: dropped with b
+        p.addOutput(to: a, path: "docs/a.md"); p.addOutput(to: b, path: "docs/b.md")
+        XCTAssertTrue(p.addInput(to: b, from: a, file: "docs/a.md"))
+        XCTAssertTrue(p.addInput(to: c, from: b, file: "docs/b.md"))
+        p.removeStep(b)
+        let pairs = Set(p.edges.map(\.id))
+        XCTAssertEqual(pairs, ["\(a)->\(c)", "\(a)->\(d)", "\(x)->\(c)", "\(x)->\(d)"])
+        // The new arrows keep the condition of the arrow that went into the removed step.
+        XCTAssertEqual(p.edges.first { $0.id == "\(a)->\(d)" }?.condition, .pass)
+        XCTAssertFalse(p.edges.contains { $0.loop })
+        // What the removed step read, the next step now reads.
+        XCTAssertEqual(p.step(c)?.inputs, [FlowInput(step: a, file: "docs/a.md")])
+    }
+
     func testFailedReviewSendsWorkBackOnlyAlongTheLoop() {
         var p = Project(name: "L", brief: "b", folder: "/tmp/l")
         for id in ["requirements", "design", "build"] { p.steps[p.steps.firstIndex { $0.id == id }!].status = .done }

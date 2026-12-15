@@ -617,10 +617,29 @@ public struct Project: Codable, Identifiable, Equatable, Sendable {
         return candidate
     }
 
+    /// Removes a step and keeps the flow connected: every step that led into it now leads to every step after it
+    /// (with the condition of the arrow that went in), and steps that read its files read what it read instead.
+    /// Rework loops into or out of the removed step go with it.
     public mutating func removeStep(_ id: String) {
+        guard let removed = step(id) else { return }
+        let into = edges.filter { $0.to == id && !$0.loop && $0.from != id }
+        let outOf = edges.filter { $0.from == id && !$0.loop && $0.to != id }
         steps.removeAll { $0.id == id }
         edges.removeAll { $0.from == id || $0.to == id }
-        for i in steps.indices { steps[i].inputs.removeAll { $0.step == id } }
+        for e in into {
+            for o in outOf where e.from != o.to && !edges.contains(where: { $0.from == e.from && $0.to == o.to }) {
+                var bridge = FlowEdge(from: e.from, to: o.to, condition: e.condition)
+                bridge.label = e.label; bridge.fromSide = e.fromSide; bridge.toSide = o.toSide
+                edges.append(bridge)
+            }
+        }
+        for i in steps.indices where steps[i].inputs.contains(where: { $0.step == id }) {
+            let own = steps[i].id
+            steps[i].inputs.removeAll { $0.step == id }
+            for input in removed.inputs where input.step != own && !steps[i].inputs.contains(input) {
+                steps[i].inputs.append(input)
+            }
+        }
     }
 
     /// A safe relative path: no leading slash, no "..", no empty parts.
